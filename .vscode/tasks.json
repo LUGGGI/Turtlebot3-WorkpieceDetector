@@ -1,0 +1,15 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "colcon: build",
+        "type": "colcon",
+        "group": "build",
+        "args": [
+          "build",
+          "--symlink-install",
+          "--packages-select open_manipulator_x_control",
+        ]
+      }
+    ]
+  }

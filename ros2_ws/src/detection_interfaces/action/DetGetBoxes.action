@@ -1,0 +1,13 @@
+# BoxDetection.action
+
+# Goal
+# (Empty goal)
+
+---
+# Result
+int32 num_boxes
+turtlebot_interfaces/DetectionBox[] boxes
+
+---
+# Feedback
+# (Empty feedback)

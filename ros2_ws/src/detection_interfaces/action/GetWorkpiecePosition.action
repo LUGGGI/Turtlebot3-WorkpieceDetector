@@ -1,0 +1,13 @@
+# GetWorkpiecePosition.action
+# Get the coordinates of a workpiece in the requested color
+
+# Goal
+string color  # Color of the workpiece to locate (e.g., "red", "blue", "white")
+
+---
+# Result
+geometry_msgs/Point position
+
+---
+# Feedback
+# (Empty feedback)
