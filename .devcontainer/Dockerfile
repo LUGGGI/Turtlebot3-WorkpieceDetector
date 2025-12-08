@@ -35,6 +35,24 @@ WORKDIR /home/mf/turtlebot3_ws/src
 RUN /bin/bash -c "git clone -b humble https://github.com/BehaviorTree/BehaviorTree.ROS2.git \
     && rm -rf BehaviorTree.ROS2/btcpp_ros2_samples"
 
+# Build dependency packages
+WORKDIR /home/mf/turtlebot3_ws
+RUN apt install -y ros-humble-behaviortree-cpp
+USER $USERNAME
+RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
+    && rosdep update --rosdistro=humble "
+USER root
+RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
+    && rosdep install -y --from-paths src --ignore-src \
+    && colcon build --symlink-install"
+
+# # Get dependencies for YOLO object detection
+USER $USERNAME
+RUN pip install cv_bridge
+RUN pip install opencv-python-headless
+RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+RUN pip install ultralytics --no-deps
+USER root
 
 # Set default shell to bash
 ENV SHELL /bin/bash
