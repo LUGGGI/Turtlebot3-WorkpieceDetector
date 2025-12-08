@@ -6,9 +6,9 @@
 #include "rclcpp/rclcpp.hpp"
 
 #include "geometry_msgs/msg/point.hpp"
-#include "turtlebot_interfaces/msg/product_positions.hpp"
-#include "turtlebot_interfaces/msg/detection_boxes.hpp"
-#include "turtlebot_interfaces/msg/detection_box.hpp"
+#include "detection_interfaces/msg/product_positions.hpp"
+#include "detection_interfaces/msg/detection_boxes.hpp"
+#include "detection_interfaces/msg/detection_box.hpp"
 
 #include "behaviortree_cpp/behavior_tree.h"
 #include "behaviortree_cpp/bt_factory.h"
@@ -30,7 +30,7 @@
 #define MAX_ANGLE_DEVIATION 5.0 // degrees
 
 
-using namespace turtlebot_interfaces::msg;
+using namespace detection_interfaces::msg;
 using namespace geometry_msgs::msg;
 
 /// @brief ProductPosition, this class will hold the date of a detected product

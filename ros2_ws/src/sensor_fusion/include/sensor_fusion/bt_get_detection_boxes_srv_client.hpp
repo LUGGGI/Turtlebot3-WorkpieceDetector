@@ -2,23 +2,23 @@
 #define SENSOR_FUSION_BT_GET_DETECTION_BOXES_SRV_CLIENT_HPP_
 
 #include <behaviortree_ros2/bt_action_node.hpp>
-#include "turtlebot_interfaces/action/det_get_boxes.hpp"
-#include "turtlebot_interfaces/msg/detection_boxes.hpp"
+#include "detection_interfaces/action/det_get_boxes.hpp"
+#include "detection_interfaces/msg/detection_boxes.hpp"
 
 /// @brief GetDetectionBoxesClient, this class will call the GetDetectionBoxes service
-class GetDetectionBoxesClient : public BT::RosActionNode<turtlebot_interfaces::action::DetGetBoxes>
+class GetDetectionBoxesClient : public BT::RosActionNode<detection_interfaces::action::DetGetBoxes>
 {
   public:
     GetDetectionBoxesClient(const std::string& name, const BT::NodeConfiguration& config, const BT::RosNodeParams& params)
-    : BT::RosActionNode<turtlebot_interfaces::action::DetGetBoxes>(name, config, params)
+    : BT::RosActionNode<detection_interfaces::action::DetGetBoxes>(name, config, params)
     {
-      BT::RosActionNode<turtlebot_interfaces::action::DetGetBoxes>::setActionName("detection_get_boxes");
+      BT::RosActionNode<detection_interfaces::action::DetGetBoxes>::setActionName("detection_get_boxes");
     }
 
     static BT::PortsList providedPorts()
     {
       return {
-          BT::OutputPort<turtlebot_interfaces::msg::DetectionBoxes>("detection_boxes", "The received detection boxes") 
+          BT::OutputPort<detection_interfaces::msg::DetectionBoxes>("detection_boxes", "The received detection boxes") 
         };
     }
 

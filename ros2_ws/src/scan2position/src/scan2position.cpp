@@ -8,7 +8,7 @@
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "geometry_msgs/msg/point.hpp"
 
-#include "turtlebot_interfaces/msg/product_positions.hpp"
+#include "detection_interfaces/msg/product_positions.hpp"
 
 #include "behaviortree_cpp/behavior_tree.h"
 #include "behaviortree_cpp/bt_factory.h"
@@ -66,7 +66,7 @@ class Scan2Position : public BT::StatefulActionNode
             return {
                 BT::InputPort<size_t>("number_of_samples", "The number of samples to process before returning their median"),
                 BT::InputPort<float>("detection_height", "The value of z where the products are detected"),
-                BT::OutputPort<turtlebot_interfaces::msg::ProductPositions>("product_positions", "The median position of the detected products")
+                BT::OutputPort<detection_interfaces::msg::ProductPositions>("product_positions", "The median position of the detected products")
             };
         }
 
@@ -119,7 +119,7 @@ class Scan2Position : public BT::StatefulActionNode
             end_time = std::chrono::high_resolution_clock::now();
 
             // set the output
-            setOutput<turtlebot_interfaces::msg::ProductPositions>("product_positions", product_positions_msg);
+            setOutput<detection_interfaces::msg::ProductPositions>("product_positions", product_positions_msg);
 
             return BT::NodeStatus::SUCCESS;
         }
@@ -131,7 +131,7 @@ class Scan2Position : public BT::StatefulActionNode
             auto product_positions_msg = get_mean_positions();
 
             // set the output
-            setOutput<turtlebot_interfaces::msg::ProductPositions>("product_positions", product_positions_msg);
+            setOutput<detection_interfaces::msg::ProductPositions>("product_positions", product_positions_msg);
         }
 
 
@@ -312,8 +312,8 @@ class Scan2Position : public BT::StatefulActionNode
 
         /// @brief get the mean of the middle of the products positions
         /// @return the mean of the products positions
-        turtlebot_interfaces::msg::ProductPositions get_mean_positions() {
-            turtlebot_interfaces::msg::ProductPositions product_positions_msg;
+        detection_interfaces::msg::ProductPositions get_mean_positions() {
+            detection_interfaces::msg::ProductPositions product_positions_msg;
             for (auto product_positions : products_positions) {
                 unsigned int number_of_outliers = 0;
                 std::sort(product_positions.begin(), product_positions.end(), [](ProductPosition a, ProductPosition b) {

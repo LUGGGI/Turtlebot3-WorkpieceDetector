@@ -11,8 +11,8 @@ from sensor_msgs.msg import Image, CompressedImage
 from ultralytics import YOLO
 from cv_bridge import CvBridge
 
-from turtlebot_interfaces.action import DetGetBoxes
-from turtlebot_interfaces.msg import DetectionBox
+from detection_interfaces.action import DetGetBoxes
+from detection_interfaces.msg import DetectionBox
 from std_srvs.srv import SetBool
 
 MODEL = "model_v4n_ncnn_model"

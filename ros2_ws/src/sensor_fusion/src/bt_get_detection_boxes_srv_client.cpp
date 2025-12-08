@@ -20,7 +20,7 @@ BT::NodeStatus GetDetectionBoxesClient::onResultReceived(const WrappedResult& wr
   }
 
   auto result = wr.result;
-  auto detection_boxes = turtlebot_interfaces::msg::DetectionBoxes();
+  auto detection_boxes = detection_interfaces::msg::DetectionBoxes();
   detection_boxes.boxes = result->boxes;
   for (auto box : detection_boxes.boxes) {
     RCLCPP_INFO(logger(), "Received detection box: %s at x: %.0f, y: %.0f, confidence: %.2f", box.name.c_str(), box.x_position, box.y_position, box.confidence);

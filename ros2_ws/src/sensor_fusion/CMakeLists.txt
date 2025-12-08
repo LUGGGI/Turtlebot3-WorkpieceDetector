@@ -15,7 +15,7 @@ set(dependencies
   rclcpp
   behaviortree_cpp
   behaviortree_ros2
-  turtlebot_interfaces
+  detection_interfaces
   geometry_msgs
 )
 # find dependencies
@@ -37,7 +37,7 @@ if(BUILD_PLUGIN)
   target_compile_features(bt_get_detection_boxes_srv_client_plugin PUBLIC c_std_99 cxx_std_17)  # Require C99 and C++17
   ament_target_dependencies(
     bt_get_detection_boxes_srv_client_plugin 
-    "turtlebot_interfaces"
+    "detection_interfaces"
     "behaviortree_ros2"
   )
 

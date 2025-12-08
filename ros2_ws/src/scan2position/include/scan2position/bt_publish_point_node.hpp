@@ -1,10 +1,10 @@
 #ifndef SCAN2POSITION_BT_PUBLISH_POINT_NODE_HPP_
 #define SCAN2POSITION_BT_PUBLISH_POINT_NODE_HPP_
 
-#include "turtlebot_interfaces/msg/product_positions.hpp"
+#include "detection_interfaces/msg/product_positions.hpp"
 #include "behaviortree_ros2/bt_topic_pub_node.hpp"
 
-using namespace turtlebot_interfaces::msg;
+using namespace detection_interfaces::msg;
 /// @brief PublishPointBTNode, this class will publish a list of product positions
 class BTPublishPointNode : public BT::RosTopicPubNode<ProductPositions>
 {

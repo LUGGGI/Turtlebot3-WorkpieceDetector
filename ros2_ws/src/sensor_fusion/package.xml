@@ -12,7 +12,7 @@
   <depend>rclcpp</depend>
   <depend>behaviortree_cpp</depend>
   <depend>behaviortree_ros2</depend>
-  <depend>turtlebot_interfaces</depend>
+  <depend>detection_interfaces</depend>
   <depend>geometry_msgs</depend>
 
   <test_depend>ament_lint_auto</test_depend>
