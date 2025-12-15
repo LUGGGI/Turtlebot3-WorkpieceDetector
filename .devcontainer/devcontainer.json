@@ -30,11 +30,14 @@
         "--net=host",
         "--pid=host",
         "--ipc=host",
-        "-e", "DISPLAY=${env:DISPLAY}"
+        // "-e", "DISPLAY=${env:DISPLAY}"
+        "-v", "/run/udev/data:/run/udev/data:ro",
+        "-v", "/dev/:/dev/",
+        "--device", "/dev"
     ],
     "mounts": [
-       "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
-       "source=/dev/dri,target=/dev/dri,type=bind,consistency=cached"
+    //    "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
+    //    "source=/dev/dri,target=/dev/dri,type=bind,consistency=cached"
     ],
     "onCreateCommand": 
         "/bin/bash -c 'sudo chown -R $(whoami) /home/mf && echo \"source /home/mf/WorkpieceDetector/setup.bash\" >> /home/mf/.bashrc'",
