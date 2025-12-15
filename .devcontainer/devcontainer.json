@@ -42,7 +42,7 @@
     "onCreateCommand": 
         "/bin/bash -c 'sudo chown -R $(whoami) /home/mf && echo \"source /home/mf/WorkpieceDetector/setup.bash\" >> /home/mf/.bashrc'",
     "updateContentCommand": 
-        "/bin/bash -c 'source /opt/ros/humble/setup.bash && source /home/mf/turtlebot3_ws/install/setup.bash && cd /home/mf/WorkpieceDetector/ros2_ws && rosdep update --rosdistro=humble && rosdep install -y --from-paths src --skip-keys=\"behaviortree_ros2 detection_interfaces btcpp_ros2_interfaces\" && colcon build --symlink-install'",
+        "/bin/bash -c 'source /opt/ros/humble/setup.bash && source /home/mf/turtlebot3_ws/install/setup.bash && cd /home/mf/WorkpieceDetector/ros2_ws && rosdep update --rosdistro=humble && rosdep install -y --from-paths src --skip-keys=\"behaviortree_ros2 detection_interfaces btcpp_ros2_interfaces\" && colcon build --symlink-install --executor sequential'",
     "postCreateCommand": 
         "/bin/bash -c 'sudo chown -R $(whoami) /home/mf && source /home/mf/.bashrc'"
 }
