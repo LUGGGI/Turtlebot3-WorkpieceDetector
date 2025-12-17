@@ -12,21 +12,23 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rclcpp_components REQUIRED)
 
-add_library(action_server SHARED
+add_library(get_workpiece_position_action_server SHARED
   src/get_workpiece_position.cpp)
-target_include_directories(action_server PRIVATE
+target_include_directories(get_workpiece_position_action_server PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-target_compile_definitions(action_server
-  PRIVATE "GET_WORKPIECE_POSITION_CPP_BUILDING_DLL")
-ament_target_dependencies(action_server
+target_compile_definitions(get_workpiece_position_action_server
+  PRIVATE "GET_WORKPIECE_POSITION_BUILDING_DLL")
+ament_target_dependencies(get_workpiece_position_action_server
   "detection_interfaces"
   "rclcpp"
   "rclcpp_action"
   "rclcpp_components")
-rclcpp_components_register_node(action_server PLUGIN "get_workpiece_position_cpp::GetWorkpiecePositionActionServer" EXECUTABLE get_workpiece_position)
+rclcpp_components_register_node(get_workpiece_position_action_server 
+  PLUGIN "get_workpiece_position_cpp::GetWorkpiecePositionActionServer" 
+  EXECUTABLE get_workpiece_position)
 install(TARGETS
-  action_server
+  get_workpiece_position_action_server
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)

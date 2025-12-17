@@ -4,17 +4,17 @@
   <name>scan2position</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
-  <maintainer email="xlugggix@gmail.com">lugggi</maintainer>
+  <maintainer email="beck-lukas@gmx.net">mf</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <depend>detection_interfaces</depend>
   <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
-  <depend>behaviortree_cpp</depend>
-  <depend>behaviortree_ros2</depend>
-  <depend>detection_interfaces</depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
