@@ -25,7 +25,7 @@ ament_target_dependencies(get_workpiece_position_action_server
   "rclcpp_action"
   "rclcpp_components")
 rclcpp_components_register_node(get_workpiece_position_action_server 
-  PLUGIN "get_workpiece_position_cpp::GetWorkpiecePositionActionServer" 
+  PLUGIN "GetWorkpiecePositionActionServer" 
   EXECUTABLE get_workpiece_position)
 install(TARGETS
   get_workpiece_position_action_server
