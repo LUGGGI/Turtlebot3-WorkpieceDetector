@@ -10,6 +10,11 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/model_v4n_ncnn_model', [
+          'model_v4n_ncnn_model/metadata.yaml', 
+          'model_v4n_ncnn_model/model_ncnn.py', 
+          'model_v4n_ncnn_model/model.ncnn.bin', 
+          'model_v4n_ncnn_model/model.ncnn.param']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,

@@ -1,7 +1,8 @@
 import time
-from os import environ
+from os import environ, path
 import json
 
+from ament_index_python.packages import get_package_share_directory
 import rclpy
 from rclpy.node import Node
 from rclpy.action import ActionServer
@@ -10,19 +11,13 @@ from sensor_msgs.msg import Image, CompressedImage
 
 from ultralytics import YOLO
 from cv_bridge import CvBridge
+from picamera2 import Picamera2
 
 from detection_interfaces.action import DetGetBoxes
 from detection_interfaces.msg import DetectionBox
 from std_srvs.srv import SetBool
 
 MODEL = "model_v4n_ncnn_model"
-# Picamera2
-PICAMERA2_FOUND = False
-try:
-    from picamera2 import Picamera2
-    PICAMERA2_FOUND = True
-except Exception as e:
-    print("Picamera2 not found.")
 
 cv_bridge = CvBridge()
 
@@ -31,6 +26,8 @@ class CaptureImage(Node):
     def __init__(self):
         super().__init__('capture_image')
 
+        self.__picam2 = None
+        # initialize Picamera2, will throw IndexError if no camera found
         self.__picam2 = Picamera2()
         picam2_config = self.__picam2.create_still_configuration({"size": (1640, 1232), "format": "RGB888"})
         self.__picam2.align_configuration(picam2_config)
@@ -45,7 +42,8 @@ class CaptureImage(Node):
 
     def __del__(self):
         self.get_logger().info("Stopping Picamera2...")
-        self.__picam2.stop()
+        if self.__picam2:
+            self.__picam2.stop()
 
     def capture_image(self):
         self.get_logger().debug("Capturing frame...")
@@ -91,6 +89,12 @@ class PublishImage(Node):
 
     def raw_image_pub_control_callback(self, request, response):
         '''Callback for the raw image publisher control service.'''
+
+        if self.capture_image is None:
+            self.get_logger().warn("CaptureImage not initialized, cannot publish raw image.")
+            response.success = False
+            return response
+
         if request.data == True:
             self.timer.reset()
             self.get_logger().info("Resumed publishing raw image.")
@@ -105,15 +109,18 @@ class ObjectDetector(Node):
         super().__init__('object_detector')
         self.capture_image = capture_image
         self.publish_image = publish_image
-      
 
-        self.detection_model = YOLO("/home/" + environ['USER'] + "/TurtleBot/ros2_ws/src/yolo11_detector/yolo11_detector/" + MODEL, task='detect')
+        path_to_model = path.join(get_package_share_directory('yolo11_detector'), MODEL)
+
+        self.detection_model = YOLO(path_to_model, task='detect')
 
         self.action_server = ActionServer(
             self,
             DetGetBoxes,
             'detection_get_boxes',
-            self.det_get_boxes_callback
+            self.det_get_boxes_callback,
+            goal_callback=self.goal_callback
+
         )
         if capture_image is None:
             self.image_subscriber = ImageSubscriber()
@@ -122,16 +129,28 @@ class ObjectDetector(Node):
         # time.sleep(20)
         # self.detect(with_test_img=True)
 
-
+    def goal_callback(self, goal_request):
+        """Accept all goals."""
+        self.get_logger().info("Received action goal request, accepting...")
+        return rclpy.action.GoalResponse.ACCEPT
+    
     def det_get_boxes_callback(self, goal_handle: ServerGoalHandle):
         '''Callback for the action server.'''
         self.get_logger().info("Received action goal, detecting boxes...")
-        for i in range(2):
-            result = self.convert_to_detection_boxes(self.detect())
-            if result.num_boxes == 0:
-                self.get_logger().info("No boxes detected. Trying again...")
-                time.sleep(1)
+        try:
+            for i in range(2):
+                result = self.convert_to_detection_boxes(self.detect())
+                if result.num_boxes == 0:
+                    self.get_logger().info("No boxes detected. Trying again...")
+                    time.sleep(1)
+        except RuntimeError as e:
+            self.get_logger().error("Error during detection: {}".format(e))
+            goal_handle.abort()
+            result = DetGetBoxes.Result()
+            result.error_message = str(e)
+            return result
         if result.num_boxes == 0:
+            result.error_message = "No boxes detected after multiple attempts."
             goal_handle.abort()
         else:
             goal_handle.succeed()
@@ -148,12 +167,17 @@ class ObjectDetector(Node):
             The detection result in JSON format. (empty string if error)
         '''
         if with_test_img:
+            self.get_logger().info("Using test image for detection.")
             frame = "/home/" + environ['USER'] +"/TurtleBot/image2.png"
         else:
             if self.capture_image:
                 frame = self.capture_image.capture_image()
             else:
-                rclpy.spin_once(self.image_subscriber)
+                self.get_logger().info("Waiting for image from ImageSubscriber...")
+                rclpy.spin_once(self.image_subscriber, timeout_sec=5)
+                # check if we received an image
+                if self.image_subscriber.frame is None:
+                    raise RuntimeError("No image received from ImageSubscriber within the timeout period.")
                 frame = self.image_subscriber.frame
         
         self.get_logger().info("Running prediction...")
@@ -241,9 +265,9 @@ def main():
     rclpy.init()
     # signal.signal(signal.SIGINT, signal_handler)
 
-    if PICAMERA2_FOUND:
+    try:
         capture_image = CaptureImage()
-    else:
+    except IndexError:
         capture_image = None
     
     publish_image = None
