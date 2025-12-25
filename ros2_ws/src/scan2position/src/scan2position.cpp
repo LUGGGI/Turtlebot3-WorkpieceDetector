@@ -59,8 +59,8 @@ public:
   // Public class methods
 
   /// run the detection process
-  /// @return true if detection was successful
-  bool run_detection()
+  /// @return the detected workpiece positions
+  detection_interfaces::msg::ProductPositions run_detection()
   {
     // initialize detection
     start_time = std::chrono::high_resolution_clock::now();
@@ -77,7 +77,7 @@ public:
           rclcpp::wait_for_message<sensor_msgs::msg::LaserScan>(scan_in, subscription_, context_, std::chrono::seconds(10)) == false)
       {
         RCLCPP_ERROR(node_->get_logger(), "No lidar scan received!");
-        return false;
+        throw std::runtime_error("No lidar scan received -> timeout");
       }
 
       // get coordinates from the lidar scan
@@ -90,20 +90,21 @@ public:
       find_products();
     }
 
+    // check if any products were found
+    if (products_positions.size() == 0)
+    {
+      RCLCPP_WARN(node_->get_logger(), "No products were detected in the scans!");
+      throw std::runtime_error("No products were detected in the scans!");
+    }
+
     // save median positions of the products
-    product_positions_msg = get_mean_positions();
+    auto product_positions_msg = get_mean_positions();
 
     end_time = std::chrono::high_resolution_clock::now();
 
-    return true;
-  }
-
-  /// @brief Processes a few scans and returns the detected workpiece positions
-  /// @return the detected workpiece positions
-  detection_interfaces::msg::ProductPositions get_workpiece_position()
-  {
     return product_positions_msg;
   }
+
 
 private:
   // class variables
@@ -129,8 +130,6 @@ private:
 
   std::vector<float> x_coordinates;
   std::vector<float> y_coordinates;
-
-  detection_interfaces::msg::ProductPositions product_positions_msg;
 
   // private class methods
 
@@ -441,21 +440,19 @@ private:
         goal_handle->get_goal()->max_number_of_samples,
         PRODUCT_HEIGHT);
 
-    // run detection
-    bool success = scan2position_node->run_detection();
+    auto result = std::make_shared<Scan2PositionAction::Result>();
 
-    // check if detection was successful
-    if (!success)
+    try
     {
-      RCLCPP_ERROR(this->get_logger(), "Scan2Position action failed during detection");
-      auto result = std::make_shared<Scan2PositionAction::Result>();
+      result->product_positions = scan2position_node->run_detection();
+    }
+    catch(const std::runtime_error &e)
+    {
+      RCLCPP_ERROR(this->get_logger(), "Scan2Position action failed: %s", e.what());
+      result->error_message = e.what();
       goal_handle->abort(result);
       return;
     }
-
-    // // create result
-    auto result = std::make_shared<Scan2PositionAction::Result>();
-    result->product_positions = scan2position_node->get_workpiece_position();
 
     RCLCPP_INFO(this->get_logger(), "Scan2Position action succeeded, detected %ld products", result->product_positions.positions.size());
 
