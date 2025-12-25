@@ -21,12 +21,12 @@ foreach( dep ${dependencies} )
 endforeach()
 
 add_library(lidar_detection_action_server SHARED
-  src/scan2position.cpp)
+  src/lidar_detection.cpp)
 target_include_directories(lidar_detection_action_server PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
 target_compile_definitions(lidar_detection_action_server
-  PRIVATE "SCAN_2_POSITION_BUILDING_DLL")
+  PRIVATE "LIDAR_DETECTION_BUILDING_DLL")
 ament_target_dependencies(lidar_detection_action_server
   "detection_interfaces"
   "rclcpp"
@@ -36,7 +36,7 @@ ament_target_dependencies(lidar_detection_action_server
   "geometry_msgs")
 rclcpp_components_register_node(lidar_detection_action_server 
   PLUGIN "LidarDetectionActionServer" 
-  EXECUTABLE scan_2_position)
+  EXECUTABLE lidar_detection)
 install(TARGETS
   lidar_detection_action_server
   ARCHIVE DESTINATION lib
