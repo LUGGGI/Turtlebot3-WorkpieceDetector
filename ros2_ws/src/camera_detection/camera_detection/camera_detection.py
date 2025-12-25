@@ -110,7 +110,7 @@ class ObjectDetector(Node):
         self.capture_image = capture_image
         self.publish_image = publish_image
 
-        path_to_model = path.join(get_package_share_directory('yolo11_detector'), MODEL)
+        path_to_model = path.join(get_package_share_directory('camera_detection'), MODEL)
 
         self.detection_model = YOLO(path_to_model, task='detect')
 
@@ -125,7 +125,7 @@ class ObjectDetector(Node):
         if capture_image is None:
             self.image_subscriber = ImageSubscriber()
 
-        self.get_logger().info("Yolo11Detector initiated")
+        self.get_logger().info("CameraDetection initiated")
         # time.sleep(20)
         # self.detect(with_test_img=True)
 
@@ -173,7 +173,7 @@ class ObjectDetector(Node):
         '''
         if with_test_img:
             self.get_logger().info("Using test image for detection.")
-            frame = path.join(get_package_share_directory('yolo11_detector'), 'image2.png')
+            frame = path.join(get_package_share_directory('camera_detection'), 'image2.png')
         else:
             if self.capture_image:
                 frame = self.capture_image.capture_image()
@@ -262,7 +262,7 @@ class ImageSubscriber(Node):
         self.get_logger().info("Received image.")
 
 def main():
-    print('Hi from yolo11_detector.')
+    print('Hi from CameraDetection.')
     rclpy.init()
 
     try:

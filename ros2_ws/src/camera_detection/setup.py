@@ -1,6 +1,6 @@
 from setuptools import find_packages, setup
 
-package_name = 'yolo11_detector'
+package_name = 'camera_detection'
 
 setup(
     name=package_name,
@@ -26,7 +26,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'yolo11_detector = yolo11_detector.yolo11_detector:main'
+            'camera_detection = camera_detection.camera_detection:main'
         ],
     },
 )
