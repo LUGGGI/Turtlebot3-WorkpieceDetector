@@ -25,6 +25,8 @@
 #define CAMERA_OFFSET_X 0.08    // meters
 #define MAX_ANGLE_DEVIATION 5.0 // degrees
 
+#define CAMERA_DETECTOR_WITH_TEST_IMG true
+
 using namespace detection_interfaces::msg;
 using namespace geometry_msgs::msg;
 
@@ -482,6 +484,7 @@ private:
 
     RCLCPP_DEBUG(this->get_logger(), "Getting camera detections...");
     auto goal_msg = detection_interfaces::action::DetGetBoxes::Goal();
+    goal_msg.with_test_img = CAMERA_DETECTOR_WITH_TEST_IMG;
     // this will throw if the action fails
     auto result = camera_action_client_->send_goal(goal_msg).get();
 

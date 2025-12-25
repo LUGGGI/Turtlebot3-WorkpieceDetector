@@ -15,6 +15,7 @@ setup(
           'model_v4n_ncnn_model/model_ncnn.py', 
           'model_v4n_ncnn_model/model.ncnn.bin', 
           'model_v4n_ncnn_model/model.ncnn.param']),
+        ('share/' + package_name, ['image2.png'])
     ],
     install_requires=['setuptools'],
     zip_safe=True,

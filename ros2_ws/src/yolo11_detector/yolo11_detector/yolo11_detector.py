@@ -1,5 +1,5 @@
 import time
-from os import environ, path
+from os import path
 import json
 
 from ament_index_python.packages import get_package_share_directory
@@ -41,8 +41,8 @@ class CaptureImage(Node):
         self.get_logger().info("CaptureImage initiated")
 
     def __del__(self):
-        self.get_logger().info("Stopping Picamera2...")
         if self.__picam2:
+            self.get_logger().info("Stopping Picamera2...")
             self.__picam2.stop()
 
     def capture_image(self):
@@ -131,18 +131,20 @@ class ObjectDetector(Node):
 
     def goal_callback(self, goal_request):
         """Accept all goals."""
-        self.get_logger().info("Received action goal request, accepting...")
+        self.get_logger().info("Received action goal request, accepting..." + str(goal_request))
         return rclpy.action.GoalResponse.ACCEPT
     
     def det_get_boxes_callback(self, goal_handle: ServerGoalHandle):
         '''Callback for the action server.'''
-        self.get_logger().info("Received action goal, detecting boxes...")
+        self.get_logger().info("Received action goal, detecting objects...")
         try:
             for i in range(2):
-                result = self.convert_to_detection_boxes(self.detect())
+                result = self.convert_to_detection_boxes(self.detect(with_test_img=goal_handle.request.with_test_img))
                 if result.num_boxes == 0:
-                    self.get_logger().info("No boxes detected. Trying again...")
+                    self.get_logger().info("No objects detected. Trying again...")
                     time.sleep(1)
+                else:
+                    break
         except RuntimeError as e:
             self.get_logger().error("Error during detection: {}".format(e))
             goal_handle.abort()
@@ -150,7 +152,7 @@ class ObjectDetector(Node):
             result.error_message = str(e)
             return result
         if result.num_boxes == 0:
-            result.error_message = "No boxes detected after multiple attempts."
+            result.error_message = "No objects detected after multiple attempts."
             goal_handle.abort()
         else:
             goal_handle.succeed()
@@ -168,7 +170,7 @@ class ObjectDetector(Node):
         '''
         if with_test_img:
             self.get_logger().info("Using test image for detection.")
-            frame = "/home/" + environ['USER'] +"/TurtleBot/image2.png"
+            frame = path.join(get_package_share_directory('yolo11_detector'), 'image2.png')
         else:
             if self.capture_image:
                 frame = self.capture_image.capture_image()
@@ -256,19 +258,15 @@ class ImageSubscriber(Node):
         self.frame = cv_bridge.compressed_imgmsg_to_cv2(msg)
         self.get_logger().info("Received image.")
 
-def signal_handler(sig, frame):
-    print("Shutting down")
-    rclpy.shutdown()
-
 def main():
     print('Hi from yolo11_detector.')
     rclpy.init()
-    # signal.signal(signal.SIGINT, signal_handler)
 
     try:
         capture_image = CaptureImage()
     except IndexError:
         capture_image = None
+        print("No camera found. Using subscriber for images.")
     
     publish_image = None
     publish_image = PublishImage(capture_image)
@@ -278,9 +276,13 @@ def main():
     executor.add_node(object_detector)
     if publish_image:
         executor.add_node(publish_image)
-    executor.spin()
-
-    rclpy.shutdown()
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        print("Shutting down due to KeyboardInterrupt")
+    finally:
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

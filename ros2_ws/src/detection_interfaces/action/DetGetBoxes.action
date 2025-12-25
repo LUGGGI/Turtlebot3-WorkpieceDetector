@@ -1,7 +1,7 @@
 # BoxDetection.action
 
 # Goal
-# (Empty goal)
+bool with_test_img # If true, a test image will be used instead of capturing from the camera or subscribing to an image topic
 
 ---
 # Result
