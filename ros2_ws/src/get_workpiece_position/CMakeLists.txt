@@ -10,28 +10,21 @@ find_package(ament_cmake REQUIRED)
 find_package(detection_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
-find_package(rclcpp_components REQUIRED)
 
-add_library(get_workpiece_position_action_server SHARED
-  src/get_workpiece_position.cpp)
-target_include_directories(get_workpiece_position_action_server PRIVATE
+add_executable(get_workpiece_position src/get_workpiece_position.cpp)
+target_include_directories(get_workpiece_position PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-target_compile_definitions(get_workpiece_position_action_server
+target_compile_definitions(get_workpiece_position
   PRIVATE "GET_WORKPIECE_POSITION_BUILDING_DLL")
-ament_target_dependencies(get_workpiece_position_action_server
+ament_target_dependencies(get_workpiece_position
   "detection_interfaces"
   "rclcpp"
-  "rclcpp_action"
-  "rclcpp_components")
-rclcpp_components_register_node(get_workpiece_position_action_server 
-  PLUGIN "GetWorkpiecePositionActionServer" 
-  EXECUTABLE get_workpiece_position)
+  "rclcpp_action")
+
 install(TARGETS
-  get_workpiece_position_action_server
-  ARCHIVE DESTINATION lib
-  LIBRARY DESTINATION lib
-  RUNTIME DESTINATION bin)
+  get_workpiece_position
+  DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

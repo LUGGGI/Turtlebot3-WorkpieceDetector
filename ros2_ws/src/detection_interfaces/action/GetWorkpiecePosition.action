@@ -7,6 +7,7 @@ string color  # Color of the workpiece to locate (e.g., "red", "blue", "white")
 ---
 # Result
 geometry_msgs/Point position
+string error_message  # Empty if successful, otherwise contains error details
 
 ---
 # Feedback

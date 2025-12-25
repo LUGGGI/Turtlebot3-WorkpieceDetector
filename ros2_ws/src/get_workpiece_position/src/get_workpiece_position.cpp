@@ -1,10 +1,10 @@
 #include <functional>
 #include <memory>
 #include <thread>
+#include <future>
 
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
-#include "rclcpp_components/register_node_macro.hpp"
 
 #include "detection_interfaces/action/get_workpiece_position.hpp"
 #include "detection_interfaces/action/scan2_position.hpp"
@@ -28,82 +28,99 @@
 using namespace detection_interfaces::msg;
 using namespace geometry_msgs::msg;
 
-/// @brief A simple Generic Action Client
-/// @param node_name action client node name
-/// @param action_name the name of the action to connect to
-/// @param options Additional options to control creation of the node.
+/// @brief Generic action client for sending goals and receiving results
+/// @tparam ActionT The action type
 template <typename ActionT>
 class GenericActionClient : public rclcpp::Node
 {
 public:
   using GoalHandle = rclcpp_action::ClientGoalHandle<ActionT>;
 
-  explicit GenericActionClient(const std::string &node_name, const std::string &action_name, const rclcpp::NodeOptions &options = rclcpp::NodeOptions())
-      : Node(node_name, options), action_name_(action_name)
+  /// @brief Constructor for the GenericActionClient
+  /// @param client_name The name of the action client used for logging and identification
+  /// @param action_name The name of the action server to connect to
+  /// @param node The node to use for the action client, has to be node running with an multi-threaded executor
+  /// @param cb_group The callback group to use for the action client should be MutuallyExclusive
+  explicit GenericActionClient(const std::string &client_name, const std::string &action_name, const std::shared_ptr<rclcpp::Node> &node, rclcpp::CallbackGroup::SharedPtr cb_group)
+      : Node(client_name, node->get_node_options()), client_name_(client_name), action_name_(action_name)
   {
-    // Initialize action client
-    this->action_client_ = rclcpp_action::create_client<ActionT>(this, action_name_);
+    RCLCPP_INFO(this->get_logger(), "Action Client initializing for action: %s", action_name_.c_str());
+
+    this->action_client_ = rclcpp_action::create_client<ActionT>(node, action_name_, cb_group);
+    RCLCPP_INFO(this->get_logger(), "Action Client initialized.");
   }
 
-  // Public class methods
-
-  /// @brief Send a goal to the action server and wait for the result
-  /// @param goal_msg The goal message to send
-  /// @return True if the goal was successful, false otherwise
-  bool send_goal(const typename ActionT::Goal &goal_msg)
+  std::shared_future<typename GoalHandle::Result> send_goal(const typename ActionT::Goal &goal_msg)
   {
-    if (!this->action_client_->wait_for_action_server(std::chrono::seconds(10)))
+    // Reset the promise for each new goal
+    result_promise_ = std::make_shared<std::promise<typename GoalHandle::Result>>();
+
+    RCLCPP_INFO(this->get_logger(), "Waiting for action server (/%s) to be available...", action_name_.c_str());
+    if (!this->action_client_->wait_for_action_server(std::chrono::seconds(5)))
     {
-      RCLCPP_ERROR(this->get_logger(), "Action server not available after waiting");
-      return false;
+      RCLCPP_ERROR(this->get_logger(), "Action server (/%s) not available after waiting", action_name_.c_str());
+      throw std::runtime_error("[" + client_name_ + "] Action server not available");
     }
 
-    RCLCPP_INFO(this->get_logger(), "Sending goal");
+    RCLCPP_INFO(this->get_logger(), "Sending goal...");
 
-    auto goal_handle_future = this->action_client_->async_send_goal(goal_msg);
+    using namespace std::placeholders;
+    auto send_goal_options = typename rclcpp_action::Client<ActionT>::SendGoalOptions();
+    send_goal_options.goal_response_callback =
+        std::bind(&GenericActionClient::goal_response_callback, this, _1);
+    send_goal_options.result_callback =
+        std::bind(&GenericActionClient::result_callback, this, _1);
 
-    // You can choose to wait for the result here
-    auto goal_handle = goal_handle_future.get();
+    this->action_client_->async_send_goal(goal_msg, send_goal_options);
 
-    if (!goal_handle)
-    {
-      RCLCPP_ERROR(this->get_logger(), "Goal was rejected by server");
-      return false;
-    }
-    RCLCPP_INFO(this->get_logger(), "Goal accepted by server, waiting for result");
-
-    auto result_future = this->action_client_->async_get_result(goal_handle);
-    auto result = result_future.get();
-
-    switch (result.code)
-    {
-    case rclcpp_action::ResultCode::SUCCEEDED:
-      RCLCPP_INFO(this->get_logger(), "Goal succeeded!");
-      result_ = result.result;
-      return true;
-    case rclcpp_action::ResultCode::ABORTED:
-      RCLCPP_ERROR(this->get_logger(), "Goal was aborted");
-      return false;
-    case rclcpp_action::ResultCode::CANCELED:
-      RCLCPP_ERROR(this->get_logger(), "Goal was canceled");
-      return false;
-    default:
-      RCLCPP_ERROR(this->get_logger(), "Unknown result code");
-      return false;
-    }
-  }
-
-  /// @brief Get the result of the action
-  /// @return The result message
-  std::shared_ptr<typename ActionT::Result> get_result() const
-  {
-    return result_;
+    return result_promise_->get_future().share();
   }
 
 private:
+  std::string client_name_;
   std::string action_name_;
   typename rclcpp_action::Client<ActionT>::SharedPtr action_client_;
-  std::shared_ptr<typename ActionT::Result> result_;
+  std::shared_ptr<std::promise<typename GoalHandle::Result>> result_promise_;
+
+  void goal_response_callback(const typename GoalHandle::SharedPtr &goal_handle)
+  {
+    if (!goal_handle)
+    {
+      RCLCPP_ERROR(this->get_logger(), "Goal was rejected by server");
+      result_promise_->set_exception(std::make_exception_ptr(std::runtime_error("[" + client_name_ + "] Goal rejected by server")));
+    }
+    else
+    {
+      RCLCPP_INFO(this->get_logger(), "Goal accepted by server, waiting for result");
+    }
+  }
+
+  void result_callback(const typename GoalHandle::WrappedResult &result)
+  {
+    try
+    {
+      switch (result.code)
+      {
+      case rclcpp_action::ResultCode::SUCCEEDED:
+        RCLCPP_INFO(this->get_logger(), "Goal succeeded");
+        break;
+      case rclcpp_action::ResultCode::ABORTED:
+        throw std::runtime_error("[" + client_name_ + "] Goal was aborted: " + result.result->error_message);
+      case rclcpp_action::ResultCode::CANCELED:
+        throw std::runtime_error("[" + client_name_ + "] Goal was canceled: " + result.result->error_message);
+      default:
+        throw std::runtime_error("[" + client_name_ + "] Unknown result code: " + result.result->error_message);
+      }
+    }
+    catch (const std::runtime_error &e)
+    {
+      RCLCPP_ERROR(this->get_logger(), "Exception in result_callback: %s", e.what());
+      result_promise_->set_exception(std::current_exception());
+      return;
+    }
+    RCLCPP_INFO(this->get_logger(), "Result received");
+    result_promise_->set_value(*result.result);
+  }
 };
 
 /// @brief ProductPosition, this class will hold the date of a detected product
@@ -117,51 +134,42 @@ struct CombinedProductData
 class SensorFusion : public rclcpp::Node
 {
 public:
-  using GetCameraDetections = detection_interfaces::action::DetGetBoxes;
-
-  using GetLidarDetections = detection_interfaces::action::Scan2Position;
-
   explicit SensorFusion(const rclcpp::NodeOptions &options = rclcpp::NodeOptions())
-      : Node("sensor_fusion_node", options)
+      : Node("SensorFusion", options)
   {
-    // Initialize action clients
-    camera_client_ = std::make_shared<GenericActionClient<GetCameraDetections>>("camera_client_node", "detection_get_boxes", options);
-    lidar_client_ = std::make_shared<GenericActionClient<GetLidarDetections>>("lidar_client_node", "scan2position", options);
+    RCLCPP_INFO(this->get_logger(), "SensorFusion node initialized.");
   }
 
   // Public class methods
 
   /// @brief Get the workpiece position of the given product color
+  /// @param camera_detections (DetectionBoxes) the detections from the camera
+  /// @param lidar_detections (ProductPositions) the detections from the lidar
   /// @param product_color (std::string) the color of the product
   /// @return (Point) the position of the workpiece
   /// @throw std::runtime_error if the product color is invalid or no product of the given color is found
-  Point get_workpiece_position(std::string product_color)
+  Point get_workpiece_position(DetectionBoxes camera_detections, ProductPositions lidar_detections, std::string product_color, double min_confidence = MIN_CONFIDENCE)
   {
-    // Running get_camera_detections and get_lidar_detections in parallel threads and wait for both to finish
-    RCLCPP_DEBUG(this->get_logger(), "Starting parallel detection retrieval...");
-    std::thread camera_thread([this]()
-                              {
-        RCLCPP_DEBUG(this->get_logger(), "Getting camera detections...");
-        this->get_camera_detections(); });
-    std::thread lidar_thread([this]()
-                             {
-        RCLCPP_DEBUG(this->get_logger(), "Getting lidar detections...");
-        this->get_lidar_detections(); });
-    camera_thread.join();
-    lidar_thread.join();
-
-    // Checking color of workpiece in camera detections
+    // Checking if the given product color is valid
     if (!check_product_color(product_color))
     {
-      RCLCPP_ERROR(this->get_logger(), "Invalid product color: %s", product_color.c_str());
-      throw std::runtime_error("invalid product color: " + product_color);
+      std::string error_msg = "Given invalid product color: " + product_color + ". Valid colors are: RED, BLUE, WHITE, COLOR_UNKNOWN.";
+      RCLCPP_ERROR(this->get_logger(), "Given invalid product color: %s", product_color.c_str());
+      throw std::runtime_error("Given invalid product color: " + product_color);
     }
 
     // Filter detection boxes by minimum confidence
-    DetectionBoxes filtered_boxes = filter_detection_boxes(camera_detections_);
+    DetectionBoxes filtered_boxes = filter_detection_boxes(camera_detections, min_confidence);
 
     // Combine the product positions and detection boxes
-    std::vector<CombinedProductData> combined_products = combine_product_data(lidar_detections_, filtered_boxes);
+    std::vector<CombinedProductData> combined_products = combine_product_data(lidar_detections, filtered_boxes);
+
+    // check if we have any combined workpieces
+    if (combined_products.size() == 0)
+    {
+      RCLCPP_ERROR(this->get_logger(), "No combined workpieces found");
+      throw std::runtime_error("No workpieces found");
+    }
 
     // remove_duplicates
     remove_duplicates(combined_products);
@@ -174,36 +182,6 @@ public:
   }
 
 private:
-  // Private class variables
-
-  std::shared_ptr<GenericActionClient<GetCameraDetections>> camera_client_;
-  std::shared_ptr<GenericActionClient<GetLidarDetections>> lidar_client_;
-
-  DetectionBoxes camera_detections_;
-  ProductPositions lidar_detections_;
-
-  // Private class methods
-
-  void get_camera_detections()
-  {
-    auto goal_msg = GetCameraDetections::Goal();
-    camera_client_->send_goal(goal_msg);
-    auto result = camera_client_->get_result();
-    DetectionBoxes detection_boxes = DetectionBoxes();
-    detection_boxes.num_boxes = result->num_boxes;
-    detection_boxes.boxes = result->boxes;
-    camera_detections_ = detection_boxes;
-  }
-
-  void get_lidar_detections()
-  {
-    auto goal_msg = GetLidarDetections::Goal();
-    goal_msg.max_number_of_samples = 10;
-    lidar_client_->send_goal(goal_msg);
-    auto result = lidar_client_->get_result();
-    lidar_detections_ = result->product_positions;
-  }
-
   /// @brief check if the product color is valid
   /// @param product_color (std::string) the color of the product
   /// @return True if the product color is valid, False otherwise
@@ -221,13 +199,14 @@ private:
 
   /// @brief remove detection boxes with confidence below the minimum confidence
   /// @param detection_boxes (DetectionBoxes) the detection boxes to filter
+  /// @param min_confidence (double) the minimum confidence threshold
   /// @return (DetectionBoxes) the filtered detection boxes
-  DetectionBoxes filter_detection_boxes(DetectionBoxes detection_boxes)
+  DetectionBoxes filter_detection_boxes(DetectionBoxes detection_boxes, double min_confidence = MIN_CONFIDENCE)
   {
     DetectionBoxes filtered_boxes;
     for (auto box : detection_boxes.boxes)
     {
-      if (box.confidence >= MIN_CONFIDENCE)
+      if (box.confidence >= min_confidence)
       {
         filtered_boxes.boxes.push_back(box);
       }
@@ -354,6 +333,19 @@ private:
   {
     RCLCPP_INFO(this->get_logger(), "Selecting product with color: %s", product_color.c_str());
 
+    if (product_color == "COLOR_UNKNOWN")
+    {
+      if (combined_products.size() > 0)
+      {
+        RCLCPP_INFO(this->get_logger(), "Selected product: %s at x: %.4f, y: %.4f", combined_products[0].color.c_str(), combined_products[0].position.x, combined_products[0].position.y);
+        return combined_products[0].position;
+      }
+      else
+      {
+        throw std::runtime_error("no products detected");
+      }
+    }
+
     for (auto product : combined_products)
     {
       if (product.color == product_color)
@@ -372,24 +364,40 @@ public:
   using GetWorkpiecePosition = detection_interfaces::action::GetWorkpiecePosition;
   using GoalHandleGetWorkpiecePosition = rclcpp_action::ServerGoalHandle<GetWorkpiecePosition>;
 
+  using LidarActionClient = GenericActionClient<detection_interfaces::action::Scan2Position>;
+  using CameraActionClient = GenericActionClient<detection_interfaces::action::DetGetBoxes>;
+
   explicit GetWorkpiecePositionActionServer(const rclcpp::NodeOptions &options = rclcpp::NodeOptions())
       : Node("get_workpiece_position_action_server", options)
   {
     using namespace std::placeholders;
+
+    cb_group_service_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    cb_group_lidar_client_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    cb_group_camera_client_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
     this->action_server_ = rclcpp_action::create_server<GetWorkpiecePosition>(
         this,
         "get_workpiece_position",
         std::bind(&GetWorkpiecePositionActionServer::handle_goal, this, _1, _2),
         std::bind(&GetWorkpiecePositionActionServer::handle_cancel, this, _1),
-        std::bind(&GetWorkpiecePositionActionServer::handle_accepted, this, _1));
+        std::bind(&GetWorkpiecePositionActionServer::handle_accepted, this, _1),
+        rcl_action_server_get_default_options(),
+        cb_group_service_);
+
+    sensor_fusion_ = std::make_shared<SensorFusion>();
 
     RCLCPP_INFO(this->get_logger(), "GetWorkpiecePosition Action Server Started!");
-
-    sensor_fusion_ = std::make_shared<SensorFusion>(options);
   }
 
 private:
+  rclcpp::CallbackGroup::SharedPtr cb_group_service_;
+  rclcpp::CallbackGroup::SharedPtr cb_group_lidar_client_;
+  rclcpp::CallbackGroup::SharedPtr cb_group_camera_client_;
+
+  std::shared_ptr<LidarActionClient> lidar_action_client_;
+  std::shared_ptr<CameraActionClient> camera_action_client_;
+
   rclcpp_action::Server<GetWorkpiecePosition>::SharedPtr action_server_;
 
   std::shared_ptr<SensorFusion> sensor_fusion_;
@@ -428,21 +436,108 @@ private:
     // auto feedback = std::make_shared<GetWorkpiecePosition::Feedback>();
 
     auto result = std::make_shared<GetWorkpiecePosition::Result>();
-
     try
     {
-      Point position = sensor_fusion_->get_workpiece_position(color);
-      result->position = position;
+      auto camera_future = std::async(std::launch::async, [this]()
+                                      { return get_camera_detections(); });
+
+      auto lidar_future = std::async(std::launch::async, [this]()
+                                     { return get_lidar_detections(); });
+
+      auto detection_boxes = camera_future.get();
+      auto product_positions = lidar_future.get();
+      RCLCPP_INFO(this->get_logger(), "Detections received: camera boxes=%d, lidar positions=%d", detection_boxes.num_boxes, product_positions.num_positions);
+
+      Point position = sensor_fusion_->get_workpiece_position(detection_boxes, product_positions, color);
       RCLCPP_INFO(this->get_logger(), "Workpiece position found at x: %.4f, y: %.4f", position.x, position.y);
+      
+      result->position = position;
+      RCLCPP_INFO(this->get_logger(), "Goal completed, sending result.");
       goal_handle->succeed(result);
+      return;
     }
     catch (const std::runtime_error &e)
     {
       RCLCPP_ERROR(this->get_logger(), "Failed to get workpiece position: %s", e.what());
+      result->error_message = e.what();
       goal_handle->abort(result);
       return;
     }
   }
-}; // class GetWorkpiecePositionActionServer
 
-RCLCPP_COMPONENTS_REGISTER_NODE(GetWorkpiecePositionActionServer)
+  /// @brief get camera detections from the action server
+  /// @return (DetectionBoxes) the detected boxes
+  /// @throws runtime_error if the action fails
+  DetectionBoxes get_camera_detections()
+  {
+    // Initialize the action client if it hasn't been already
+    if (camera_action_client_ == nullptr)
+    {
+      camera_action_client_ = std::make_shared<CameraActionClient>(
+          "CameraActionClient",
+          "detection_get_boxes",
+          this->shared_from_this(),
+          cb_group_camera_client_);
+    }
+
+    RCLCPP_DEBUG(this->get_logger(), "Getting camera detections...");
+    auto goal_msg = detection_interfaces::action::DetGetBoxes::Goal();
+    // this will throw if the action fails
+    auto result = camera_action_client_->send_goal(goal_msg).get();
+
+    if (!result.error_message.empty())
+    {
+      RCLCPP_ERROR(this->get_logger(), "Camera detection error: %s", result.error_message.c_str());
+      throw std::runtime_error("Camera detection error: " + result.error_message);
+    }
+    DetectionBoxes detection_boxes = DetectionBoxes();
+    detection_boxes.num_boxes = result.num_boxes;
+    detection_boxes.boxes = result.boxes;
+    return detection_boxes;
+  }
+
+  /// @brief get lidar detections from the action server
+  /// @return (ProductPositions) the detected product positions
+  /// @throws runtime_error if the action fails
+  ProductPositions get_lidar_detections()
+  {
+    // Initialize the action client if it hasn't been already
+    if (lidar_action_client_ == nullptr)
+    {
+      lidar_action_client_ = std::make_shared<LidarActionClient>(
+          "LidarActionClient",
+          "scan2position",
+          this->shared_from_this(),
+          cb_group_lidar_client_);
+    }
+    RCLCPP_DEBUG(this->get_logger(), "Getting lidar detections...");
+    auto goal_msg = detection_interfaces::action::Scan2Position::Goal();
+    goal_msg.max_number_of_samples = 10;
+    // this will throw if the action fails
+    auto result = lidar_action_client_->send_goal(goal_msg).get();
+
+    if (!result.error_message.empty())
+    {
+      RCLCPP_ERROR(this->get_logger(), "Lidar detection error: %s", result.error_message.c_str());
+      throw std::runtime_error("Lidar detection error: " + result.error_message);
+    }
+    ProductPositions product_positions = ProductPositions();
+    product_positions.num_positions = result.product_positions.num_positions;
+    product_positions.positions = result.product_positions.positions;
+    return product_positions;
+  }
+};
+
+int main(int argc, char *argv[])
+{
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<GetWorkpiecePositionActionServer>();
+
+  rclcpp::executors::MultiThreadedExecutor executor;
+  executor.add_node(node);
+  executor.spin();
+
+  RCLCPP_INFO(node->get_logger(), "Shutting down...");
+  rclcpp::shutdown();
+  return 0;
+}
