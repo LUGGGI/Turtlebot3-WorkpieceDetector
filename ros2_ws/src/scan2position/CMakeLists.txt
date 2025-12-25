@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.8)
-project(scan2position)
+project(lidar_detection)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
@@ -20,25 +20,25 @@ foreach( dep ${dependencies} )
   find_package( ${dep} REQUIRED )
 endforeach()
 
-add_library(scan2position_action_server SHARED
+add_library(lidar_detection_action_server SHARED
   src/scan2position.cpp)
-target_include_directories(scan2position_action_server PRIVATE
+target_include_directories(lidar_detection_action_server PRIVATE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
-target_compile_definitions(scan2position_action_server
+target_compile_definitions(lidar_detection_action_server
   PRIVATE "SCAN_2_POSITION_BUILDING_DLL")
-ament_target_dependencies(scan2position_action_server
+ament_target_dependencies(lidar_detection_action_server
   "detection_interfaces"
   "rclcpp"
   "rclcpp_action"
   "rclcpp_components"
   "sensor_msgs"
   "geometry_msgs")
-rclcpp_components_register_node(scan2position_action_server 
-  PLUGIN "Scan2PositionActionServer" 
+rclcpp_components_register_node(lidar_detection_action_server 
+  PLUGIN "LidarDetectionActionServer" 
   EXECUTABLE scan_2_position)
 install(TARGETS
-  scan2position_action_server
+  lidar_detection_action_server
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin)

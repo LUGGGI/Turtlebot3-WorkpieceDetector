@@ -7,14 +7,14 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 
 #include "detection_interfaces/action/get_workpiece_position.hpp"
-#include "detection_interfaces/action/scan2_position.hpp"
-#include "detection_interfaces/action/det_get_boxes.hpp"
+#include "detection_interfaces/action/lidar_detection.hpp"
+#include "detection_interfaces/action/camera_detection.hpp"
 
-#include "detection_interfaces/msg/product_positions.hpp"
-#include "detection_interfaces/msg/detection_boxes.hpp"
-#include "detection_interfaces/msg/detection_box.hpp"
+#include "detection_interfaces/msg/lidar_positions.hpp"
+#include "detection_interfaces/msg/camera_detection_box.hpp"
+#include "detection_interfaces/msg/camera_detection_boxes.hpp"
 
-#define PRODUCT_COLORS {"RED", "BLUE", "WHITE", "COLOR_UNKNOWN"}
+#define WORKPIECE_COLORS {"RED", "BLUE", "WHITE", "COLOR_UNKNOWN"}
 #define MIN_CONFIDENCE 0.80
 
 #define CAMERA_FOV 62.2 // degrees
@@ -125,12 +125,12 @@ private:
   }
 };
 
-/// @brief ProductPosition, this class will hold the date of a detected product
-struct CombinedProductData
+/// @brief WorkpiecePosition, this class will hold the date of a detected workpiece
+struct CombinedWorkpieceData
 {
   Point position;
   std::string color;
-  DetectionBox detection_box;
+  CameraDetectionBox detection_box;
 };
 
 class SensorFusion : public rclcpp::Node
@@ -144,54 +144,54 @@ public:
 
   // Public class methods
 
-  /// @brief Get the workpiece position of the given product color
-  /// @param camera_detections (DetectionBoxes) the detections from the camera
-  /// @param lidar_detections (ProductPositions) the detections from the lidar
-  /// @param product_color (std::string) the color of the product
+  /// @brief Get the workpiece position of the given workpiece color
+  /// @param camera_detections (CameraDetectionBoxes) the detections from the camera
+  /// @param lidar_detections (LidarPositions) the detections from the lidar
+  /// @param workpiece_color (std::string) the color of the workpiece
   /// @return (Point) the position of the workpiece
-  /// @throw std::runtime_error if the product color is invalid or no product of the given color is found
-  Point get_workpiece_position(DetectionBoxes camera_detections, ProductPositions lidar_detections, std::string product_color, double min_confidence = MIN_CONFIDENCE)
+  /// @throw std::runtime_error if the workpiece color is invalid or no workpiece of the given color is found
+  Point get_workpiece_position(CameraDetectionBoxes camera_detections, LidarPositions lidar_detections, std::string workpiece_color, double min_confidence = MIN_CONFIDENCE)
   {
-    // Checking if the given product color is valid
-    if (!check_product_color(product_color))
+    // Checking if the given workpiece color is valid
+    if (!check_workpiece_color(workpiece_color))
     {
-      std::string error_msg = "Given invalid product color: " + product_color + ". Valid colors are: RED, BLUE, WHITE, COLOR_UNKNOWN.";
-      RCLCPP_ERROR(this->get_logger(), "Given invalid product color: %s", product_color.c_str());
-      throw std::runtime_error("Given invalid product color: " + product_color);
+      std::string error_msg = "Given invalid workpiece color: " + workpiece_color + ". Valid colors are: RED, BLUE, WHITE, COLOR_UNKNOWN.";
+      RCLCPP_ERROR(this->get_logger(), "Given invalid workpiece color: %s", workpiece_color.c_str());
+      throw std::runtime_error("Given invalid workpiece color: " + workpiece_color);
     }
 
     // Filter detection boxes by minimum confidence
-    DetectionBoxes filtered_boxes = filter_detection_boxes(camera_detections, min_confidence);
+    CameraDetectionBoxes filtered_boxes = filter_detection_boxes(camera_detections, min_confidence);
 
-    // Combine the product positions and detection boxes
-    std::vector<CombinedProductData> combined_products = combine_product_data(lidar_detections, filtered_boxes);
+    // Combine the workpiece positions and detection boxes
+    std::vector<CombinedWorkpieceData> combined_workpieces = combine_workpiece_data(lidar_detections, filtered_boxes);
 
     // check if we have any combined workpieces
-    if (combined_products.size() == 0)
+    if (combined_workpieces.size() == 0)
     {
       RCLCPP_ERROR(this->get_logger(), "No combined workpieces found");
       throw std::runtime_error("No workpieces found");
     }
 
     // remove_duplicates
-    remove_duplicates(combined_products);
+    remove_duplicates(combined_workpieces);
 
-    Point product_point;
-    // select the product with the given color
-    product_point = select_product(combined_products, product_color);
+    Point workpiece_point;
+    // select the workpiece with the given color
+    workpiece_point = select_workpiece(combined_workpieces, workpiece_color);
 
-    return product_point;
+    return workpiece_point;
   }
 
 private:
-  /// @brief check if the product color is valid
-  /// @param product_color (std::string) the color of the product
-  /// @return True if the product color is valid, False otherwise
-  bool check_product_color(std::string product_color)
+  /// @brief check if the workpiece color is valid
+  /// @param workpiece_color (std::string) the color of the workpiece
+  /// @return True if the workpiece color is valid, False otherwise
+  bool check_workpiece_color(std::string workpiece_color)
   {
-    for (auto color : PRODUCT_COLORS)
+    for (auto color : WORKPIECE_COLORS)
     {
-      if (color == product_color)
+      if (color == workpiece_color)
       {
         return true;
       }
@@ -200,12 +200,12 @@ private:
   }
 
   /// @brief remove detection boxes with confidence below the minimum confidence
-  /// @param detection_boxes (DetectionBoxes) the detection boxes to filter
+  /// @param detection_boxes (CameraDetectionBoxes) the detection boxes to filter
   /// @param min_confidence (double) the minimum confidence threshold
-  /// @return (DetectionBoxes) the filtered detection boxes
-  DetectionBoxes filter_detection_boxes(DetectionBoxes detection_boxes, double min_confidence = MIN_CONFIDENCE)
+  /// @return (CameraDetectionBoxes) the filtered detection boxes
+  CameraDetectionBoxes filter_detection_boxes(CameraDetectionBoxes detection_boxes, double min_confidence = MIN_CONFIDENCE)
   {
-    DetectionBoxes filtered_boxes;
+    CameraDetectionBoxes filtered_boxes;
     for (auto box : detection_boxes.boxes)
     {
       if (box.confidence >= min_confidence)
@@ -217,38 +217,38 @@ private:
     return filtered_boxes;
   }
 
-  /// @brief get the product color from the detection box name
+  /// @brief get the workpiece color from the detection box name
   /// @param detection_box_name (std::string) the name of the detection box
-  /// @return the color of the product
-  /// @throw std::runtime_error if the product color is invalid
-  std::string get_product_color_from_name(std::string detection_box_name)
+  /// @return the color of the workpiece
+  /// @throw std::runtime_error if the workpiece color is invalid
+  std::string get_workpiece_color_from_name(std::string detection_box_name)
   {
     // color is the first part of the detection box name
     std::string color = detection_box_name.substr(0, detection_box_name.find(" "));
     // and make it uppercase
     std::transform(color.begin(), color.end(), color.begin(), ::toupper);
-    if (!check_product_color(color))
+    if (!check_workpiece_color(color))
     {
-      throw std::runtime_error("invalid product color in detection box name: " + color);
+      throw std::runtime_error("invalid workpiece color in detection box name: " + color);
     }
     return color;
   }
 
-  /// @brief combine the product positions and detection boxes
-  /// @param product_positions (ProductPositions) the positions of the detected products
-  /// @param detection_boxes (DetectionBoxes) the detection boxes of the detected products
-  /// @return (std::vector<CombinedProductData>) list of combined products data
+  /// @brief combine the workpiece positions and detection boxes
+  /// @param workpiece_positions (LidarPositions) the positions of the detected workpieces
+  /// @param detection_boxes (CameraDetectionBoxes) the detection boxes of the detected workpieces
+  /// @return (std::vector<CombinedWorkpieceData>) list of combined workpieces data
   /// @details if the number of positions and boxes are the same they are sorted by x and combined this way, detection boxes with invalid names are skipped
-  std::vector<CombinedProductData> combine_product_data(ProductPositions product_positions, DetectionBoxes detection_boxes)
+  std::vector<CombinedWorkpieceData> combine_workpiece_data(LidarPositions workpiece_positions, CameraDetectionBoxes detection_boxes)
   {
-    RCLCPP_DEBUG(this->get_logger(), "product_positions_num %d, detection_boxes_num %d", product_positions.num_positions, detection_boxes.num_boxes);
-    std::vector<CombinedProductData> combined_products;
+    RCLCPP_DEBUG(this->get_logger(), "workpiece_positions_num %d, detection_boxes_num %d", workpiece_positions.num_positions, detection_boxes.num_boxes);
+    std::vector<CombinedWorkpieceData> combined_workpieces;
 
-    // sort the product_positions by x
-    std::sort(product_positions.positions.begin(), product_positions.positions.end(), [](Point a, Point b)
+    // sort the workpiece_positions by x
+    std::sort(workpiece_positions.positions.begin(), workpiece_positions.positions.end(), [](Point a, Point b)
               { return a.x < b.x; });
     // sort the detection_boxes by x
-    std::sort(detection_boxes.boxes.begin(), detection_boxes.boxes.end(), [](DetectionBox a, DetectionBox b)
+    std::sort(detection_boxes.boxes.begin(), detection_boxes.boxes.end(), [](CameraDetectionBox a, CameraDetectionBox b)
               { return a.x_position < b.x_position; });
 
     std::vector<float> boxes_angle;
@@ -260,8 +260,8 @@ private:
       RCLCPP_INFO(this->get_logger(), "Detection box: %s at angle: %.1f°", box.name.c_str(), boxes_angle.back());
     }
 
-    // calculate the angle of the product position
-    for (auto position : product_positions.positions)
+    // calculate the angle of the workpiece position
+    for (auto position : workpiece_positions.positions)
     {
       float angle = -(atan2(position.y, position.x - CAMERA_OFFSET_X) * 180 / M_PI);
       // find the closest box to the position
@@ -278,85 +278,85 @@ private:
       }
       if (closest_box_angle > MAX_ANGLE_DEVIATION or closest_box_index == -1)
       {
-        RCLCPP_WARN(this->get_logger(), "No detection box found for product at x: %.4f, y: %.4f, angle: %.4f", position.x, position.y, angle);
+        RCLCPP_WARN(this->get_logger(), "No detection box found for workpiece at x: %.4f, y: %.4f, angle: %.4f", position.x, position.y, angle);
         continue;
       }
 
-      // create combined product data
-      CombinedProductData product_data;
-      product_data.position = position;
-      product_data.detection_box = detection_boxes.boxes[closest_box_index];
-      // get the color of the product from the detection box name
+      // create combined workpiece data
+      CombinedWorkpieceData workpiece_data;
+      workpiece_data.position = position;
+      workpiece_data.detection_box = detection_boxes.boxes[closest_box_index];
+      // get the color of the workpiece from the detection box name
       try
       {
-        product_data.color = get_product_color_from_name(product_data.detection_box.name);
+        workpiece_data.color = get_workpiece_color_from_name(workpiece_data.detection_box.name);
       }
       catch (const std::runtime_error &e)
       {
         RCLCPP_ERROR(this->get_logger(), e.what());
         continue;
       }
-      combined_products.push_back(product_data);
-      RCLCPP_INFO(this->get_logger(), "Combined product: %s at x: %.4f, y: %.4f, angle: %.4f", product_data.color.c_str(), product_data.position.x, product_data.position.y, angle);
+      combined_workpieces.push_back(workpiece_data);
+      RCLCPP_INFO(this->get_logger(), "Combined workpiece: %s at x: %.4f, y: %.4f, angle: %.4f", workpiece_data.color.c_str(), workpiece_data.position.x, workpiece_data.position.y, angle);
     }
 
-    return combined_products;
+    return combined_workpieces;
   }
 
-  /// @brief check if any combined products use the same detection box. If so remove the one with the lower confidence.
-  /// @param combined_products (std::vector<CombinedProductData>&) the combined products data
-  void remove_duplicates(std::vector<CombinedProductData> &combined_products)
+  /// @brief check if any combined workpieces use the same detection box. If so remove the one with the lower confidence.
+  /// @param combined_workpieces (std::vector<CombinedWorkpieceData>&) the combined workpieces data
+  void remove_duplicates(std::vector<CombinedWorkpieceData> &combined_workpieces)
   {
-    for (size_t i = 0; i < combined_products.size(); i++)
+    for (size_t i = 0; i < combined_workpieces.size(); i++)
     {
-      for (size_t j = i + 1; j < combined_products.size(); j++)
+      for (size_t j = i + 1; j < combined_workpieces.size(); j++)
       {
-        if (combined_products[i].detection_box.x_position == combined_products[j].detection_box.x_position)
+        if (combined_workpieces[i].detection_box.x_position == combined_workpieces[j].detection_box.x_position)
         {
-          if (combined_products[i].detection_box.confidence < combined_products[j].detection_box.confidence)
+          if (combined_workpieces[i].detection_box.confidence < combined_workpieces[j].detection_box.confidence)
           {
-            combined_products.erase(combined_products.begin() + i);
+            combined_workpieces.erase(combined_workpieces.begin() + i);
           }
           else
           {
-            combined_products.erase(combined_products.begin() + j);
+            combined_workpieces.erase(combined_workpieces.begin() + j);
           }
         }
       }
     }
   }
 
-  /// @brief select the product from the combined products with the given color
-  /// @param combined_products (std::vector<CombinedProductData>) the combined products data
-  /// @param product_color (std::string) the color of the product to select
-  /// @return (Point) the position of the selected product
-  /// @throw std::runtime_error if a product with the given color is not found
-  Point select_product(std::vector<CombinedProductData> combined_products, std::string product_color)
+  /// @brief select the workpiece from the combined workpieces with the given color
+  /// @param combined_workpieces (std::vector<CombinedWorkpieceData>) the combined workpieces data
+  /// @param workpiece_color (std::string) the color of the workpiece to select
+  /// @return (Point) the position of the selected workpiece
+  /// @throw std::runtime_error if a workpiece with the given color is not found
+  Point select_workpiece(std::vector<CombinedWorkpieceData> combined_workpieces, std::string workpiece_color)
   {
-    RCLCPP_INFO(this->get_logger(), "Selecting product with color: %s", product_color.c_str());
+    RCLCPP_INFO(this->get_logger(), "Selecting workpiece with color: %s", workpiece_color.c_str());
 
-    if (product_color == "COLOR_UNKNOWN")
+    if (workpiece_color == "COLOR_UNKNOWN")
     {
-      if (combined_products.size() > 0)
+      if (combined_workpieces.size() > 0)
       {
-        RCLCPP_INFO(this->get_logger(), "Selected product: %s at x: %.4f, y: %.4f", combined_products[0].color.c_str(), combined_products[0].position.x, combined_products[0].position.y);
-        return combined_products[0].position;
+        RCLCPP_INFO(this->get_logger(), "Selected workpiece: %s at x: %.4f, y: %.4f", combined_workpieces[0].color.c_str(), combined_workpieces[0].position.x, combined_workpieces[0].position.y);
+        return combined_workpieces[0].position;
       }
       else
       {
-        throw std::runtime_error("no products detected");
+        throw std::runtime_error("no workpieces detected");
       }
     }
 
-    for (auto product : combined_products)
+    for (auto workpiece : combined_workpieces)
     {
-      if (product.color == product_color)
+      if (workpiece.color == workpiece_color)
       {
-        RCLCPP_INFO(this->get_logger(), "Selected product: %s at x: %.4f, y: %.4f", product.color.c_str(), product.position.x, product.position.y);
-        return product.position;
+        RCLCPP_INFO(this->get_logger(), "Selected workpiece: %s at x: %.4f, y: %.4f", workpiece.color.c_str(), workpiece.position.x, workpiece.position.y);
+        return workpiece.position;
       }
     }
-    throw std::runtime_error("product with color not found: " + product_color);
+    throw std::runtime_error("workpiece with color not found: " + workpiece_color);
   }
 };
 
@@ -366,8 +366,8 @@ public:
   using GetWorkpiecePosition = detection_interfaces::action::GetWorkpiecePosition;
   using GoalHandleGetWorkpiecePosition = rclcpp_action::ServerGoalHandle<GetWorkpiecePosition>;
 
-  using LidarActionClient = GenericActionClient<detection_interfaces::action::Scan2Position>;
-  using CameraActionClient = GenericActionClient<detection_interfaces::action::DetGetBoxes>;
+  using LidarActionClient = GenericActionClient<detection_interfaces::action::LidarDetection>;
+  using CameraActionClient = GenericActionClient<detection_interfaces::action::CameraDetection>;
 
   explicit GetWorkpiecePositionActionServer(const rclcpp::NodeOptions &options = rclcpp::NodeOptions())
       : Node("get_workpiece_position_action_server", options)
@@ -447,10 +447,10 @@ private:
                                      { return get_lidar_detections(); });
 
       auto detection_boxes = camera_future.get();
-      auto product_positions = lidar_future.get();
-      RCLCPP_INFO(this->get_logger(), "Detections received: camera boxes=%d, lidar positions=%d", detection_boxes.num_boxes, product_positions.num_positions);
+      auto workpiece_positions = lidar_future.get();
+      RCLCPP_INFO(this->get_logger(), "Detections received: camera boxes=%d, lidar positions=%d", detection_boxes.num_boxes, workpiece_positions.num_positions);
 
-      Point position = sensor_fusion_->get_workpiece_position(detection_boxes, product_positions, color);
+      Point position = sensor_fusion_->get_workpiece_position(detection_boxes, workpiece_positions, color);
       RCLCPP_INFO(this->get_logger(), "Workpiece position found at x: %.4f, y: %.4f", position.x, position.y);
       
       result->position = position;
@@ -468,22 +468,22 @@ private:
   }
 
   /// @brief get camera detections from the action server
-  /// @return (DetectionBoxes) the detected boxes
+  /// @return (CameraDetectionBoxes) the detected boxes
   /// @throws runtime_error if the action fails
-  DetectionBoxes get_camera_detections()
+  CameraDetectionBoxes get_camera_detections()
   {
     // Initialize the action client if it hasn't been already
     if (camera_action_client_ == nullptr)
     {
       camera_action_client_ = std::make_shared<CameraActionClient>(
           "CameraActionClient",
-          "detection_get_boxes",
+          "camera_detection",
           this->shared_from_this(),
           cb_group_camera_client_);
     }
 
     RCLCPP_DEBUG(this->get_logger(), "Getting camera detections...");
-    auto goal_msg = detection_interfaces::action::DetGetBoxes::Goal();
+    auto goal_msg = detection_interfaces::action::CameraDetection::Goal();
     goal_msg.with_test_img = CAMERA_DETECTOR_WITH_TEST_IMG;
     // this will throw if the action fails
     auto result = camera_action_client_->send_goal(goal_msg).get();
@@ -493,28 +493,25 @@ private:
       RCLCPP_ERROR(this->get_logger(), "Camera detection error: %s", result.error_message.c_str());
       throw std::runtime_error("Camera detection error: " + result.error_message);
     }
-    DetectionBoxes detection_boxes = DetectionBoxes();
-    detection_boxes.num_boxes = result.num_boxes;
-    detection_boxes.boxes = result.boxes;
-    return detection_boxes;
+    return result.boxes;
   }
 
   /// @brief get lidar detections from the action server
-  /// @return (ProductPositions) the detected product positions
+  /// @return (LidarPositions) the detected workpiece positions
   /// @throws runtime_error if the action fails
-  ProductPositions get_lidar_detections()
+  LidarPositions get_lidar_detections()
   {
     // Initialize the action client if it hasn't been already
     if (lidar_action_client_ == nullptr)
     {
       lidar_action_client_ = std::make_shared<LidarActionClient>(
           "LidarActionClient",
-          "scan2position",
+          "lidar_detection",
           this->shared_from_this(),
           cb_group_lidar_client_);
     }
     RCLCPP_DEBUG(this->get_logger(), "Getting lidar detections...");
-    auto goal_msg = detection_interfaces::action::Scan2Position::Goal();
+    auto goal_msg = detection_interfaces::action::LidarDetection::Goal();
     goal_msg.max_number_of_samples = 10;
     // this will throw if the action fails
     auto result = lidar_action_client_->send_goal(goal_msg).get();
@@ -524,10 +521,7 @@ private:
       RCLCPP_ERROR(this->get_logger(), "Lidar detection error: %s", result.error_message.c_str());
       throw std::runtime_error("Lidar detection error: " + result.error_message);
     }
-    ProductPositions product_positions = ProductPositions();
-    product_positions.num_positions = result.product_positions.num_positions;
-    product_positions.positions = result.product_positions.positions;
-    return product_positions;
+    return result.positions;
   }
 };
 

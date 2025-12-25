@@ -1,12 +1,11 @@
-# BoxDetection.action
+# CameraDetection.action
 
 # Goal
 bool with_test_img # If true, a test image will be used instead of capturing from the camera or subscribing to an image topic
 
 ---
 # Result
-int32 num_boxes
-detection_interfaces/DetectionBox[] boxes
+detection_interfaces/CameraDetectionBoxes boxes  # Detected boxes from the camera
 string error_message  # Empty if successful, otherwise contains error details
 
 ---

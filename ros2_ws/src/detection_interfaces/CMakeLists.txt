@@ -28,12 +28,12 @@ endif()
 # Generate the action interface
 find_package(rosidl_default_generators REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
-  "action/DetGetBoxes.action"
+  "action/CameraDetection.action"
   "action/GetWorkpiecePosition.action"
-  "action/Scan2Position.action"
-  "msg/DetectionBox.msg"
-  "msg/DetectionBoxes.msg"
-  "msg/ProductPositions.msg"
+  "action/LidarDetection.action"
+  "msg/CameraDetectionBox.msg"
+  "msg/CameraDetectionBoxes.msg"
+  "msg/LidarPositions.msg"
   DEPENDENCIES geometry_msgs action_msgs
 )
 ament_export_dependencies(rosidl_default_runtime)

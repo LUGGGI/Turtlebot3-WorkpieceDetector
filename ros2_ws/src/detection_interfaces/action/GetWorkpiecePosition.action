@@ -2,7 +2,7 @@
 # Get the coordinates of a workpiece in the requested color
 
 # Goal
-string color  # Color of the workpiece to locate (e.g., "red", "blue", "white")
+string color  # Color of the workpiece to locate (e.g., "RED", "BLUE", "WHITE")
 
 ---
 # Result

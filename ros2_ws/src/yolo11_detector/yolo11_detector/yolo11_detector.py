@@ -13,8 +13,8 @@ from ultralytics import YOLO
 from cv_bridge import CvBridge
 from picamera2 import Picamera2
 
-from detection_interfaces.action import DetGetBoxes
-from detection_interfaces.msg import DetectionBox
+from detection_interfaces.action import CameraDetection
+from detection_interfaces.msg import CameraDetectionBox, CameraDetectionBoxes
 from std_srvs.srv import SetBool
 
 MODEL = "model_v4n_ncnn_model"
@@ -106,7 +106,7 @@ class PublishImage(Node):
 
 class ObjectDetector(Node):
     def __init__(self, capture_image: CaptureImage=None, publish_image: PublishImage=None):
-        super().__init__('object_detector')
+        super().__init__('camera_detection_action_server')
         self.capture_image = capture_image
         self.publish_image = publish_image
 
@@ -116,8 +116,8 @@ class ObjectDetector(Node):
 
         self.action_server = ActionServer(
             self,
-            DetGetBoxes,
-            'detection_get_boxes',
+            CameraDetection,
+            'camera_detection',
             self.det_get_boxes_callback,
             goal_callback=self.goal_callback
 
@@ -137,10 +137,12 @@ class ObjectDetector(Node):
     def det_get_boxes_callback(self, goal_handle: ServerGoalHandle):
         '''Callback for the action server.'''
         self.get_logger().info("Received action goal, detecting objects...")
+        result = CameraDetection.Result()
+        camera_detection_boxes = CameraDetectionBoxes()
         try:
             for i in range(2):
-                result = self.convert_to_detection_boxes(self.detect(with_test_img=goal_handle.request.with_test_img))
-                if result.num_boxes == 0:
+                camera_detection_boxes = self.convert_to_detection_boxes(self.detect(with_test_img=goal_handle.request.with_test_img))
+                if camera_detection_boxes.num_boxes == 0:
                     self.get_logger().info("No objects detected. Trying again...")
                     time.sleep(1)
                 else:
@@ -148,13 +150,14 @@ class ObjectDetector(Node):
         except RuntimeError as e:
             self.get_logger().error("Error during detection: {}".format(e))
             goal_handle.abort()
-            result = DetGetBoxes.Result()
+            result = CameraDetection.Result()
             result.error_message = str(e)
             return result
-        if result.num_boxes == 0:
+        if camera_detection_boxes.num_boxes == 0:
             result.error_message = "No objects detected after multiple attempts."
             goal_handle.abort()
         else:
+            result.boxes = camera_detection_boxes
             goal_handle.succeed()
         return result
 
@@ -207,21 +210,21 @@ class ObjectDetector(Node):
             return ""
 
 
-    def convert_to_detection_boxes(self, det_result_json: str) -> DetGetBoxes.Result:
-        '''Convert the detection result in JSON format to DetectionBoxes.
+    def convert_to_detection_boxes(self, det_result_json: str) -> CameraDetectionBoxes:
+        '''Convert the detection result in JSON format to CameraDetectionBoxes.
         
         Args:
             det_result_json: The detection result in JSON format.
             
         Returns:
-            The detection result in DetGetBoxes.Result format.
+            The detection result in CameraDetectionBoxes format.
         '''
         
         json_dict = json.loads(det_result_json)
-        detection_boxes = DetGetBoxes.Result()
+        detection_boxes = CameraDetectionBoxes()
         detection_boxes.num_boxes = 0
         for detection in json_dict:
-            detection_box = DetectionBox()
+            detection_box = CameraDetectionBox()
             detection_box.name = detection['name']
             detection_box.confidence = detection['confidence']
             box = detection['box']

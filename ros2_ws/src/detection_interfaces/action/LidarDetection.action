@@ -1,4 +1,4 @@
-# Scan2Position.action
+# LidarDetection.action
 # Get positions of workpieces by scanning with lidar
 
 # Goal
@@ -6,7 +6,7 @@ int32 max_number_of_samples  # Maximum number of lidar scans to process
 
 ---
 # Result
-detection_interfaces/ProductPositions product_positions  # Detected product positions
+detection_interfaces/LidarPositions positions  # Possible detected workpiece positions
 string error_message  # Empty if successful, otherwise contains error details
 
 ---

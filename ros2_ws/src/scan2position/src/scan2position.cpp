@@ -10,63 +10,64 @@
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "geometry_msgs/msg/point.hpp"
 
-#include "detection_interfaces/msg/product_positions.hpp"
-#include "detection_interfaces/action/scan2_position.hpp"
+#include "detection_interfaces/msg/lidar_positions.hpp"
+#include "detection_interfaces/action/lidar_detection.hpp"
 
-#define MAX_PRODUCT_DETECTION_DISTANCE_X 0.5
-#define MAX_PRODUCT_DETECTION_DISTANCE_Y 0.2
-#define PRODUCT_CHECK_THRESHOLD_OUTSIDE 0.05
-#define PRODUCT_CHECK_THRESHOLD_INSIDE 0.02
-#define MIN_PRODUCT_DETECTION_POINTS 2
-#define MAX_PRODUCT_DETECTION_POINTS 8
+#define MAX_WORKPIECE_DETECTION_DISTANCE_X 0.5
+#define MAX_WORKPIECE_DETECTION_DISTANCE_Y 0.2
+#define WORKPIECE_CHECK_THRESHOLD_OUTSIDE 0.05
+#define WORKPIECE_CHECK_THRESHOLD_INSIDE 0.02
+#define MIN_WORKPIECE_DETECTION_POINTS 2
+#define MAX_WORKPIECE_DETECTION_POINTS 8
 #define ANGLE_THRESHOLD 55 * M_PI / 180
 // TODO: replace with transform from base_link to scan_link
 #define X_OFFSET -0.024
 #define Y_OFFSET -0.01
 
-#define PRODUCT_DIAMETER 0.027
-#define PRODUCT_HEIGHT 0.18
+#define WORKPIECE_DIAMETER 0.027
+#define WORKPIECE_HEIGHT 0.18
 
-/// @brief ProductPosition, this class will hold the position of a detected product
-class ProductPosition
+using LidarPositions = detection_interfaces::msg::LidarPositions;
+
+/// @brief WorkpiecePosition, this class will hold the position of a detected workpiece
+class WorkpiecePosition
 {
 public:
-  ProductPosition(float x, float y) : x(x), y(y) {}
+  WorkpiecePosition(float x, float y) : x(x), y(y) {}
   float x;
   float y;
 };
 
-
-/// @brief Scan2Position, this class will record the positions of the detected workpieces
-class Scan2Position
+/// @brief LidarDetector, this class will record the positions of the detected workpieces
+class LidarDetector
 {
 public:
-  Scan2Position(
-    std::shared_ptr<rclcpp::Node> node, rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription, 
-    size_t number_of_samples, float detection_height)
+  LidarDetector(
+      std::shared_ptr<rclcpp::Node> node, rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription,
+      size_t number_of_samples, float detection_height)
       : node_(node), subscription_(subscription), max_number_of_samples_(number_of_samples), detection_height_(detection_height)
   {
 
     context_ = node_->get_node_base_interface()->get_context();
 
-    RCLCPP_DEBUG(node_->get_logger(), "Scan2Position Started!");
+    RCLCPP_DEBUG(node_->get_logger(), "LidarDetector Started!");
   }
-  ~Scan2Position()
+  ~LidarDetector()
   {
-    RCLCPP_DEBUG(node_->get_logger(), "Scan2Position Finished! Took %ld ms", std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count());
+    RCLCPP_DEBUG(node_->get_logger(), "LidarDetector Finished! Took %ld ms", std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count());
   }
 
   // Public class methods
 
   /// run the detection process
   /// @return the detected workpiece positions
-  detection_interfaces::msg::ProductPositions run_detection()
+  LidarPositions run_detection()
   {
     // initialize detection
     start_time = std::chrono::high_resolution_clock::now();
 
     current_number_of_samples = 0;
-    products_positions.clear();
+    workpieces_positions.clear();
 
     // run detection
     while (rclcpp::ok(context_) && (current_number_of_samples < max_number_of_samples_))
@@ -86,25 +87,24 @@ public:
       // print the coordinates for debug purposes
       print_coordinates();
 
-      // find the products in the coordinates
-      find_products();
+      // find the workpieces in the coordinates
+      find_workpieces();
     }
 
-    // check if any products were found
-    if (products_positions.size() == 0)
+    // check if any workpieces were found
+    if (workpieces_positions.size() == 0)
     {
-      RCLCPP_WARN(node_->get_logger(), "No products were detected in the scans!");
-      throw std::runtime_error("No products were detected in the scans!");
+      RCLCPP_WARN(node_->get_logger(), "No workpieces were detected in the scans!");
+      throw std::runtime_error("No workpieces were detected in the scans!");
     }
 
-    // save median positions of the products
-    auto product_positions_msg = get_mean_positions();
+    // save median positions of the workpieces
+    auto positions_msg = get_mean_positions();
 
     end_time = std::chrono::high_resolution_clock::now();
 
-    return product_positions_msg;
+    return positions_msg;
   }
-
 
 private:
   // class variables
@@ -118,11 +118,11 @@ private:
 
   size_t max_number_of_samples_;
   size_t current_number_of_samples = 0;
-  
+
   float detection_height_;
 
   sensor_msgs::msg::LaserScan scan_in;
-  std::vector<std::vector<ProductPosition>> products_positions;
+  std::vector<std::vector<WorkpiecePosition>> workpieces_positions;
 
   float angle_min;
   float angle_max;
@@ -184,46 +184,46 @@ private:
       {
         continue;
       }
-      // copy the first 35° into the end of the vector, this way the product can be detected in the middle (between first and last values)
+      // copy the first 35° into the end of the vector, this way the workpiece can be detected in the middle (between first and last values)
       x_coordinates.push_back(scan_in.ranges[i] * cos(angle_min + i * angle_increment) + X_OFFSET);
       y_coordinates.push_back(scan_in.ranges[i] * sin(angle_min + i * angle_increment) + Y_OFFSET);
     }
   }
 
   /// find workpieces in the current scan and store their positions
-  void find_products()
+  void find_workpieces()
   {
-    RCLCPP_DEBUG(node_->get_logger(), "Finding products in the coordinates");
-    /// number of products detected this callback
-    unsigned int number_of_products_detected = 0;
+    RCLCPP_DEBUG(node_->get_logger(), "Finding workpieces in the coordinates");
+    /// number of workpieces detected this callback
+    unsigned int number_of_workpieces_detected = 0;
 
     // iterate over the coordinates
-    for (size_t i = 0; i < x_coordinates.size() - MAX_PRODUCT_DETECTION_POINTS; i++)
+    for (size_t i = 0; i < x_coordinates.size() - MAX_WORKPIECE_DETECTION_POINTS; i++)
     {
 
       // skip coordinate if it is too far away or if no edge was found
       if (
-          x_coordinates[i + 1] > MAX_PRODUCT_DETECTION_DISTANCE_X ||
-          abs(y_coordinates[i + 1]) > MAX_PRODUCT_DETECTION_DISTANCE_Y ||
-          !(x_coordinates[i + 1] < x_coordinates[i] - PRODUCT_CHECK_THRESHOLD_OUTSIDE))
+          x_coordinates[i + 1] > MAX_WORKPIECE_DETECTION_DISTANCE_X ||
+          abs(y_coordinates[i + 1]) > MAX_WORKPIECE_DETECTION_DISTANCE_Y ||
+          !(x_coordinates[i + 1] < x_coordinates[i] - WORKPIECE_CHECK_THRESHOLD_OUTSIDE))
       {
         continue;
       }
       RCLCPP_DEBUG(node_->get_logger(), "Found first edge at point %3ld: (%.4f > %.4f)", i + 1, x_coordinates[i], x_coordinates[i + 1]);
 
-      // calculate how many points are within the threshold to be part of the product
-      double angular_size_of_product = 2 * atan2(PRODUCT_DIAMETER, 2 * x_coordinates[i + 1]);
-      size_t product_size_in_points = angular_size_of_product / angle_increment;
-      RCLCPP_DEBUG(node_->get_logger(), "--Product size in points: %ld, asize: %.4f, atx: %.4f", product_size_in_points, angular_size_of_product, x_coordinates[i + 1]);
+      // calculate how many points are within the threshold to be part of the workpiece
+      double angular_size_of_workpiece = 2 * atan2(WORKPIECE_DIAMETER, 2 * x_coordinates[i + 1]);
+      size_t workpiece_size_in_points = angular_size_of_workpiece / angle_increment;
+      RCLCPP_DEBUG(node_->get_logger(), "--Workpiece size in points: %ld, asize: %.4f, atx: %.4f", workpiece_size_in_points, angular_size_of_workpiece, x_coordinates[i + 1]);
 
-      // check if the next points are within the threshold to be part of the product
+      // check if the next points are within the threshold to be part of the workpiece
       int found_second_edge_at = -1;
-      for (size_t j = 1; j < product_size_in_points + 2; j++)
+      for (size_t j = 1; j < workpiece_size_in_points + 2; j++)
       {
         // check for second edge
-        if (x_coordinates[i + 1 + j] > x_coordinates[i + 1] + PRODUCT_CHECK_THRESHOLD_INSIDE)
+        if (x_coordinates[i + 1 + j] > x_coordinates[i + 1] + WORKPIECE_CHECK_THRESHOLD_INSIDE)
         {
-          // to reduce wrong detections also check if the next point is further away to not be part of a product
+          // to reduce wrong detections also check if the next point is further away to not be part of a workpiece
           if (found_second_edge_at == (int)j - 1)
           {
             // the previous point was a valid edge
@@ -233,10 +233,10 @@ private:
           RCLCPP_DEBUG(node_->get_logger(), "Found second edge at point %3ld: (%.4f < %.4f)", i + 1 + j, x_coordinates[i + 1], x_coordinates[i + 1 + j]);
           found_second_edge_at = j;
         }
-        else if (x_coordinates[i + 1 + j] < x_coordinates[i + 1] - PRODUCT_CHECK_THRESHOLD_INSIDE)
+        else if (x_coordinates[i + 1 + j] < x_coordinates[i + 1] - WORKPIECE_CHECK_THRESHOLD_INSIDE)
         {
           // found a point thats closer than the point of the first edge minus a threshold
-          // This means the first edge was not a product
+          // This means the first edge was not a workpiece
           RCLCPP_DEBUG(node_->get_logger(), "Found even closer edge at %3ld: (%.4f > %.4f)", i + 1 + j, x_coordinates[i + 1], x_coordinates[i + 1 + j]);
           break;
         }
@@ -248,18 +248,18 @@ private:
         continue;
       }
 
-      // check if enough points are within the threshold to be part of the product
-      if (found_second_edge_at < MIN_PRODUCT_DETECTION_POINTS)
+      // check if enough points are within the threshold to be part of the workpiece
+      if (found_second_edge_at < MIN_WORKPIECE_DETECTION_POINTS)
       {
         // not enough points were found
         RCLCPP_DEBUG(node_->get_logger(), "Not enough points found");
         continue;
       }
 
-      // a product was detected
+      // a workpiece was detected
 
       float position_x = 10.0;
-      // calculate the x position of front of the product (smallest x value)
+      // calculate the x position of front of the workpiece (smallest x value)
       for (int j = 0; j <= found_second_edge_at; j++)
       {
         if (x_coordinates[i + 1 + j] < position_x)
@@ -268,21 +268,21 @@ private:
         }
       }
       // get center x position
-      position_x += PRODUCT_DIAMETER / 2;
+      position_x += WORKPIECE_DIAMETER / 2;
 
-      // calculate the y position of the product center
+      // calculate the y position of the workpiece center
       float position_y = (y_coordinates[i + 1] + y_coordinates[i + found_second_edge_at]) / 2;
 
-      if (number_of_products_detected >= products_positions.size())
+      if (number_of_workpieces_detected >= workpieces_positions.size())
       {
-        products_positions.push_back(std::vector<ProductPosition>());
+        workpieces_positions.push_back(std::vector<WorkpiecePosition>());
       }
-      products_positions[number_of_products_detected].push_back(ProductPosition(position_x, position_y));
-      RCLCPP_DEBUG(node_->get_logger(), "[%ld] Product %d detected at point: %.4f, %.4f; between y (%.4f, %.4f)", current_number_of_samples, number_of_products_detected + 1, position_x, position_y, y_coordinates[i + 1], y_coordinates[i + found_second_edge_at]);
+      workpieces_positions[number_of_workpieces_detected].push_back(WorkpiecePosition(position_x, position_y));
+      RCLCPP_DEBUG(node_->get_logger(), "[%ld] Workpiece %d detected at point: %.4f, %.4f; between y (%.4f, %.4f)", current_number_of_samples, number_of_workpieces_detected + 1, position_x, position_y, y_coordinates[i + 1], y_coordinates[i + found_second_edge_at]);
 
-      // skip the points that are part of the product
+      // skip the points that are part of the workpiece
       i += found_second_edge_at - 1;
-      ++number_of_products_detected;
+      ++number_of_workpieces_detected;
     }
 
     ++current_number_of_samples;
@@ -290,60 +290,60 @@ private:
 
   /// @brief get the mean of the middle of the workpieces positions
   /// @return the mean of the workpieces positions
-  detection_interfaces::msg::ProductPositions get_mean_positions()
+  LidarPositions get_mean_positions()
   {
-    detection_interfaces::msg::ProductPositions product_positions_msg;
-    for (auto product_positions : products_positions)
+    LidarPositions positions_msg;
+    for (auto workpiece_positions : workpieces_positions)
     {
       unsigned int number_of_outliers = 0;
-      std::sort(product_positions.begin(), product_positions.end(), [](ProductPosition a, ProductPosition b)
+      std::sort(workpiece_positions.begin(), workpiece_positions.end(), [](WorkpiecePosition a, WorkpiecePosition b)
                 { return a.x < b.x; });
-      float median_x = product_positions[product_positions.size() / 2].x;
+      float median_x = workpiece_positions[workpiece_positions.size() / 2].x;
       // remove the outliers
-      for (size_t i = 0; i < product_positions.size(); ++i)
+      for (size_t i = 0; i < workpiece_positions.size(); ++i)
       {
-        if (abs(product_positions[i].x - median_x) > PRODUCT_DIAMETER)
+        if (abs(workpiece_positions[i].x - median_x) > WORKPIECE_DIAMETER)
         {
-          product_positions.erase(product_positions.begin() + i);
+          workpiece_positions.erase(workpiece_positions.begin() + i);
           --i;
           ++number_of_outliers;
         }
       }
       // get the mean of the x positions
       double mean_X = 0;
-      for (size_t i = 0; i < product_positions.size(); ++i)
+      for (size_t i = 0; i < workpiece_positions.size(); ++i)
       {
-        mean_X += product_positions[i].x;
+        mean_X += workpiece_positions[i].x;
       }
-      mean_X /= product_positions.size();
+      mean_X /= workpiece_positions.size();
 
-      std::sort(product_positions.begin(), product_positions.end(), [](ProductPosition a, ProductPosition b)
+      std::sort(workpiece_positions.begin(), workpiece_positions.end(), [](WorkpiecePosition a, WorkpiecePosition b)
                 { return a.y < b.y; });
-      float median_y = product_positions[product_positions.size() / 2].y;
+      float median_y = workpiece_positions[workpiece_positions.size() / 2].y;
       // remove the outliers
-      for (size_t i = 0; i < product_positions.size(); ++i)
+      for (size_t i = 0; i < workpiece_positions.size(); ++i)
       {
-        if (abs(product_positions[i].y - median_y) > PRODUCT_DIAMETER)
+        if (abs(workpiece_positions[i].y - median_y) > WORKPIECE_DIAMETER)
         {
-          product_positions.erase(product_positions.begin() + i);
+          workpiece_positions.erase(workpiece_positions.begin() + i);
           --i;
           ++number_of_outliers;
         }
       }
       // get the mean of the y positions
       double mean_Y = 0;
-      for (size_t i = 0; i < product_positions.size(); ++i)
+      for (size_t i = 0; i < workpiece_positions.size(); ++i)
       {
-        mean_Y += product_positions[i].y;
+        mean_Y += workpiece_positions[i].y;
       }
-      mean_Y /= product_positions.size();
+      mean_Y /= workpiece_positions.size();
 
       // add the median position to the message
-      product_positions_msg.positions.push_back(createPoint(mean_X, mean_Y, detection_height_));
-      RCLCPP_INFO(node_->get_logger(), "Product detected at x: %.4f, y: %.4f, z: %.2f; outliers: %d from %ld", mean_X, mean_Y, detection_height_, number_of_outliers, product_positions.size() + number_of_outliers);
+      positions_msg.positions.push_back(createPoint(mean_X, mean_Y, detection_height_));
+      RCLCPP_INFO(node_->get_logger(), "Workpiece detected at x: %.4f, y: %.4f, z: %.2f; outliers: %d from %ld", mean_X, mean_Y, detection_height_, number_of_outliers, workpiece_positions.size() + number_of_outliers);
     }
-    product_positions_msg.num_positions = products_positions.size();
-    return product_positions_msg;
+    positions_msg.num_positions = workpieces_positions.size();
+    return positions_msg;
   }
 
   /// create a point message from the x and y position
@@ -367,26 +367,24 @@ private:
   }
 };
 
-
-
-class Scan2PositionActionServer : public rclcpp::Node
+class LidarDetectionActionServer : public rclcpp::Node
 {
 public:
-  using Scan2PositionAction = detection_interfaces::action::Scan2Position;
-  using GoalHandleScan2Position = rclcpp_action::ServerGoalHandle<Scan2PositionAction>;
+  using LidarDetectionAction = detection_interfaces::action::LidarDetection;
+  using GoalHandle = rclcpp_action::ServerGoalHandle<LidarDetectionAction>;
 
-  explicit Scan2PositionActionServer(const rclcpp::NodeOptions &options = rclcpp::NodeOptions())
-      : Node("scan2position_action_server", options)
+  explicit LidarDetectionActionServer(const rclcpp::NodeOptions &options = rclcpp::NodeOptions())
+      : Node("lidar_detection_action_server", options)
   {
     using namespace std::placeholders;
 
-    this->action_server_ = rclcpp_action::create_server<Scan2PositionAction>(
+    this->action_server_ = rclcpp_action::create_server<LidarDetectionAction>(
         this,
-        "scan2position",
-        std::bind(&Scan2PositionActionServer::handle_goal, this, _1, _2),
-        std::bind(&Scan2PositionActionServer::handle_cancel, this, _1),
-        std::bind(&Scan2PositionActionServer::handle_accepted, this, _1));
-    
+        "lidar_detection",
+        std::bind(&LidarDetectionActionServer::handle_goal, this, _1, _2),
+        std::bind(&LidarDetectionActionServer::handle_cancel, this, _1),
+        std::bind(&LidarDetectionActionServer::handle_accepted, this, _1));
+
     // Create subscription to /scan topic
     subscription_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
         "/scan",
@@ -397,69 +395,69 @@ public:
           (void)msg;
         });
 
-    RCLCPP_INFO(this->get_logger(), "Scan2Position Action Server Started!");
+    RCLCPP_INFO(this->get_logger(), "LidarDetection Action Server Started!");
   }
+
 private:
-  rclcpp_action::Server<Scan2PositionAction>::SharedPtr action_server_;
+  rclcpp_action::Server<LidarDetectionAction>::SharedPtr action_server_;
 
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription_;
   std::shared_ptr<rclcpp::Context> context_;
 
   rclcpp_action::GoalResponse handle_goal(
       const rclcpp_action::GoalUUID &uuid,
-      std::shared_ptr<const Scan2PositionAction::Goal> goal)
+      std::shared_ptr<const LidarDetectionAction::Goal> goal)
   {
-    RCLCPP_INFO(this->get_logger(), "Scan2Position action requested with max_number_of_samples: %d", goal->max_number_of_samples);
+    RCLCPP_INFO(this->get_logger(), "LidarDetection action requested with max_number_of_samples: %d", goal->max_number_of_samples);
     (void)uuid;
     return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
   }
 
   rclcpp_action::CancelResponse handle_cancel(
-      const std::shared_ptr<GoalHandleScan2Position> goal_handle)
+      const std::shared_ptr<GoalHandle> goal_handle)
   {
-    RCLCPP_INFO(this->get_logger(), "Received request to cancel Scan2Position goal");
+    RCLCPP_INFO(this->get_logger(), "Received request to cancel LidarDetection goal");
     (void)goal_handle;
     return rclcpp_action::CancelResponse::ACCEPT;
   }
 
-  void handle_accepted(const std::shared_ptr<GoalHandleScan2Position> goal_handle)
+  void handle_accepted(const std::shared_ptr<GoalHandle> goal_handle)
   {
     using namespace std::placeholders;
     // this needs to return quickly to avoid blocking the executor, so spin up a new thread
-    std::thread{std::bind(&Scan2PositionActionServer::execute, this, _1), goal_handle}.detach();
+    std::thread{std::bind(&LidarDetectionActionServer::execute, this, _1), goal_handle}.detach();
   }
 
-  void execute(const std::shared_ptr<GoalHandleScan2Position> goal_handle)
+  void execute(const std::shared_ptr<GoalHandle> goal_handle)
   {
-    RCLCPP_INFO(this->get_logger(), "Executing Scan2Position action");
+    RCLCPP_INFO(this->get_logger(), "Executing LidarDetection action");
 
-    // create Scan2Position object
-    auto scan2position_node = std::make_shared<Scan2Position>(
+    // create LidarDetector object
+    auto lidar_detector_node = std::make_shared<LidarDetector>(
         this->shared_from_this(),
         subscription_,
         goal_handle->get_goal()->max_number_of_samples,
-        PRODUCT_HEIGHT);
+        WORKPIECE_HEIGHT);
 
-    auto result = std::make_shared<Scan2PositionAction::Result>();
+    auto result = std::make_shared<LidarDetectionAction::Result>();
 
     try
     {
-      result->product_positions = scan2position_node->run_detection();
+      result->positions = lidar_detector_node->run_detection();
     }
-    catch(const std::runtime_error &e)
+    catch (const std::runtime_error &e)
     {
-      RCLCPP_ERROR(this->get_logger(), "Scan2Position action failed: %s", e.what());
+      RCLCPP_ERROR(this->get_logger(), "LidarDetection action failed: %s", e.what());
       result->error_message = e.what();
       goal_handle->abort(result);
       return;
     }
 
-    RCLCPP_INFO(this->get_logger(), "Scan2Position action succeeded, detected %ld products", result->product_positions.positions.size());
+    RCLCPP_INFO(this->get_logger(), "LidarDetection action succeeded, detected %d workpieces", result->positions.num_positions);
 
     // set goal as succeeded
     goal_handle->succeed(result);
   }
 };
 
-
-RCLCPP_COMPONENTS_REGISTER_NODE(Scan2PositionActionServer)
+RCLCPP_COMPONENTS_REGISTER_NODE(LidarDetectionActionServer)
