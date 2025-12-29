@@ -6,19 +6,14 @@
         "dockerfile": "Dockerfile",
         "args": {
             "USERNAME": "mf"
-        }
+        },
+        "context": ".."
     },
     "workspaceFolder": "/home/mf/WorkpieceDetector",
     "workspaceMount": "source=${localWorkspaceFolder},target=/home/mf/WorkpieceDetector,type=bind",
     "customizations": {
         "vscode": {
             "extensions":[
-                "ms-vscode.cpptools",
-                "ms-vscode.cpptools-themes",
-                "twxs.cmake",
-                "ms-python.python",
-                "ranch-hand-robotics.rde-pack",
-                "streetsidesoftware.code-spell-checker"
             ]
         }
     },
@@ -28,8 +23,6 @@
     },
     "runArgs": [
         "--net=host",
-        "--pid=host",
-        "--ipc=host",
         // "-e", "DISPLAY=${env:DISPLAY}"
         "-v", "/run/udev/data:/run/udev/data:ro",
         "-v", "/dev/:/dev/",
@@ -39,10 +32,8 @@
     //    "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
     //    "source=/dev/dri,target=/dev/dri,type=bind,consistency=cached"
     ],
-    "onCreateCommand": 
-        "/bin/bash -c 'sudo chown -R $(whoami) /home/mf && echo \"source /home/mf/WorkpieceDetector/setup.bash\" >> /home/mf/.bashrc'",
-    "updateContentCommand": 
-        "/bin/bash -c 'source /opt/ros/humble/setup.bash && source /home/mf/turtlebot3_ws/install/setup.bash && cd /home/mf/WorkpieceDetector/ros2_ws && rosdep update --rosdistro=humble && rosdep install -y --from-paths src --skip-keys=\"behaviortree_ros2 detection_interfaces btcpp_ros2_interfaces\" && colcon build --symlink-install --executor sequential'",
+    // "onCreateCommand": 
+    //     "/bin/bash -c 'sudo chown -R $(whoami) /home/mf'",
     "postCreateCommand": 
-        "/bin/bash -c 'sudo chown -R $(whoami) /home/mf && source /home/mf/.bashrc'"
+        "/bin/bash -c 'source /home/mf/.bashrc'"
 }

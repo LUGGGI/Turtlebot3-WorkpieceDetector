@@ -2,6 +2,7 @@ FROM ejemyr/ros-humble-picamera2:latest
 ARG USERNAME=USERNAME
 ARG USER_UID=1000
 ARG USER_GID=$USER_UID
+ARG HOST_VIDEO_GID=44  # Matches host 'video' group GID
 
 # Delete user if it exists in container (e.g Ubuntu Noble: ubuntu)
 RUN if id -u $USER_UID ; then userdel `id -un $USER_UID` ; fi
@@ -9,6 +10,8 @@ RUN if id -u $USER_UID ; then userdel `id -un $USER_UID` ; fi
 # Create the user
 RUN groupadd --gid $USER_GID $USERNAME \
     && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME \
+    # Add the user to the video group to access camera devices
+    && usermod -aG $(getent group $HOST_VIDEO_GID | cut -d: -f1) $USERNAME \
     #
     # [Optional] Add sudo support. Omit if you don't need to install software after connecting.
     && apt update \
@@ -28,40 +31,44 @@ RUN apt update && apt install curl -y \
 RUN apt update && apt upgrade -y
 RUN apt install -y python3-pip
 
-# Set repository workspace
-WORKDIR /home/mf/turtlebot3_ws/src
-
-# Get BehaviorTree.ROS2 package
-RUN /bin/bash -c "git clone -b humble https://github.com/BehaviorTree/BehaviorTree.ROS2.git \
-    && rm -rf BehaviorTree.ROS2/btcpp_ros2_samples"
-
-# Build dependency packages
-WORKDIR /home/mf/turtlebot3_ws
-RUN apt install -y ros-humble-behaviortree-cpp
-USER $USERNAME
-RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
-    && rosdep update --rosdistro=humble "
-USER root
-RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
-    && rosdep install -y --from-paths src --ignore-src \
-    && colcon build --symlink-install"
-
-# # Get dependencies for YOLO object detection
+# Get dependencies for YOLO object detection
 USER $USERNAME
 RUN pip install cv_bridge
 RUN pip install opencv-python-headless
 RUN pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+RUN pip install polars
+RUN pip install ncnn
 RUN pip install ultralytics --no-deps
 USER root
+
+# Install project packages by temporarily copying the workspace and building to a separate install dir (/home/mf/ros2_ws/install)
+COPY ./ros2_ws /tmp/ros2_ws
+WORKDIR /tmp/ros2_ws
+# # Install dependencies
+# USER $USERNAME
+# RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
+#     && rosdep update --rosdistro=humble "
+# USER root
+# RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
+#     && rosdep install -y --from-paths src --ignore-src"
+RUN /bin/bash -c "source /opt/ros/humble/setup.bash && colcon build --build-base /home/mf/ros2_ws/build --install-base /home/mf/ros2_ws/install --executor sequential"
+RUN rm -rf /tmp/ros2_ws
+
+# Source the workspace
+COPY setup.bash /home/$USERNAME/setup.bash
+RUN echo "source /home/$USERNAME/setup.bash" >> /home/$USERNAME/.bashrc
+
 
 # Set default shell to bash
 ENV SHELL /bin/bash
 ENV USER=$USERNAME
 
-# ********************************************************
-# * Anything else you want to do like clean up goes here *
-# ********************************************************
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
 # [Optional] Set the default user. Omit if you want to keep the default as root.
+WORKDIR /home/$USERNAME
 USER $USERNAME
-CMD ["/bin/bash"]
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["ros2", "launch", "get_workpiece_position", "workpiece_detector_launch.py"]
