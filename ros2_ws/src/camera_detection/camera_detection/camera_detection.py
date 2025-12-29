@@ -157,6 +157,10 @@ class ObjectDetector(Node):
             result.error_message = "No objects detected after multiple attempts."
             goal_handle.abort()
         else:
+            log_msg = f"Detected {camera_detection_boxes.num_boxes} objects:"
+            for box in camera_detection_boxes.boxes:
+                log_msg += f"\n     {box.name} ({box.confidence:.2f}%) at ({box.x_position:.0f}, {box.y_position:.0f});"
+            self.get_logger().info("Detection succeeded: " + log_msg)
             result.boxes = camera_detection_boxes
             goal_handle.succeed()
         return result
@@ -190,7 +194,6 @@ class ObjectDetector(Node):
 
         try:
             for result in det_result:
-                self.get_logger().info("-------------------")
                 if self.publish_image:
                     # get the annotated image
                     annotated_img = result.plot(show=False)
@@ -202,11 +205,11 @@ class ObjectDetector(Node):
                     self.publish_image.publish_detected_image(annotated_img)
 
                 det_results_json = result.to_json()
-                self.get_logger().info(det_results_json)
+                self.get_logger().debug(det_results_json)
 
                 return det_results_json
         except Exception as e:
-            self.get_logger().info(e)
+            self.get_logger().error(e)
             return ""
 
 
