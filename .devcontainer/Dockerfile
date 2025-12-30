@@ -1,5 +1,5 @@
 FROM ejemyr/ros-humble-picamera2:latest
-ARG USERNAME=USERNAME
+ARG USERNAME=mf
 ARG USER_UID=1000
 ARG USER_GID=$USER_UID
 ARG HOST_VIDEO_GID=44  # Matches host 'video' group GID
