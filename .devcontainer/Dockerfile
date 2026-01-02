@@ -42,17 +42,13 @@ RUN pip install ultralytics --no-deps
 USER root
 
 # Install project packages by temporarily copying the workspace and building to a separate install dir (/home/mf/ros2_ws/install)
-COPY ./ros2_ws /tmp/ros2_ws
-WORKDIR /tmp/ros2_ws
-# # Install dependencies
-# USER $USERNAME
-# RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
-#     && rosdep update --rosdistro=humble "
-# USER root
-# RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
-#     && rosdep install -y --from-paths src --ignore-src"
-RUN /bin/bash -c "source /opt/ros/humble/setup.bash && colcon build --build-base /home/mf/ros2_ws/build --install-base /home/mf/ros2_ws/install --executor sequential"
-RUN rm -rf /tmp/ros2_ws
+COPY ./ros2_ws /home/$USERNAME/WorkpieceDetector/ros2_ws
+WORKDIR /home/$USERNAME/WorkpieceDetector/ros2_ws
+# Build to separate install dir
+RUN /bin/bash -c "source /opt/ros/humble/setup.bash \
+    && colcon build --build-base /home/$USERNAME/ros2_ws/build --install-base /home/$USERNAME/ros2_ws/install --executor sequential"
+# Clean up
+RUN rm -rf /home/$USERNAME/WorkpieceDetector
 
 # Source the workspace
 COPY setup.bash /home/$USERNAME/setup.bash

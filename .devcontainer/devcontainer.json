@@ -32,8 +32,8 @@
     //    "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
     //    "source=/dev/dri,target=/dev/dri,type=bind,consistency=cached"
     ],
-    // "onCreateCommand": 
-    //     "/bin/bash -c 'sudo chown -R $(whoami) /home/mf'",
+    "onCreateCommand": 
+        "/bin/bash -c 'sudo chown -R $(whoami) /home/mf'",
     "postCreateCommand": 
         "/bin/bash -c 'source /home/mf/.bashrc'"
 }
