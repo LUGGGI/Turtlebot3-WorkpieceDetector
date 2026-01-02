@@ -25,7 +25,7 @@
 #define CAMERA_OFFSET_X 0.08    // meters
 #define MAX_ANGLE_DEVIATION 5.0 // degrees
 
-#define CAMERA_DETECTOR_WITH_TEST_IMG true
+#define CAMERA_DETECTOR_WITH_TEST_IMG false
 
 using namespace detection_interfaces::msg;
 using namespace geometry_msgs::msg;

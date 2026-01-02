@@ -27,6 +27,8 @@
 #define WORKPIECE_DIAMETER 0.027
 #define WORKPIECE_HEIGHT 0.18
 
+#define DEFAULT_NUMBER_OF_SAMPLES 10
+
 using LidarPositions = detection_interfaces::msg::LidarPositions;
 
 /// @brief WorkpiecePosition, this class will hold the position of a detected workpiece
@@ -44,40 +46,35 @@ class LidarDetector
 public:
   LidarDetector(
       std::shared_ptr<rclcpp::Node> node, rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription,
-      size_t number_of_samples, float detection_height)
-      : node_(node), subscription_(subscription), max_number_of_samples_(number_of_samples), detection_height_(detection_height)
+      float detection_height)
+      : node_(node), subscription_(subscription), detection_height_(detection_height)
   {
 
     context_ = node_->get_node_base_interface()->get_context();
 
     RCLCPP_DEBUG(node_->get_logger(), "LidarDetector Started!");
   }
-  ~LidarDetector()
-  {
-    RCLCPP_DEBUG(node_->get_logger(), "LidarDetector Finished! Took %ld ms", std::chrono::duration_cast<std::chrono::milliseconds>(end_time - start_time).count());
-  }
 
   // Public class methods
 
   /// run the detection process
   /// @return the detected workpiece positions
-  LidarPositions run_detection()
+  LidarPositions run_detection(int max_number_of_samples)
   {
     // initialize detection
-    start_time = std::chrono::high_resolution_clock::now();
+    auto start_time = std::chrono::high_resolution_clock::now();
 
     current_number_of_samples = 0;
     workpieces_positions.clear();
 
     // run detection
-    while (rclcpp::ok(context_) && (current_number_of_samples < max_number_of_samples_))
+    while (rclcpp::ok(context_) && (current_number_of_samples < max_number_of_samples))
     {
       // Wait for message of subscription
       RCLCPP_DEBUG(node_->get_logger(), "=================================== Getting Lidar Scan ===================================");
       if (
           rclcpp::wait_for_message<sensor_msgs::msg::LaserScan>(scan_in, subscription_, context_, std::chrono::seconds(10)) == false)
       {
-        RCLCPP_ERROR(node_->get_logger(), "No lidar scan received!");
         throw std::runtime_error("No lidar scan received -> timeout");
       }
 
@@ -101,7 +98,11 @@ public:
     // save median positions of the workpieces
     auto positions_msg = get_mean_positions();
 
-    end_time = std::chrono::high_resolution_clock::now();
+    // get duration in ms
+    auto end_time = std::chrono::high_resolution_clock::now();
+    auto duration = end_time - start_time;
+
+    RCLCPP_INFO(node_->get_logger(), "LidarDetector Finished! Detected %d workpieces, took %ld ms", positions_msg.num_positions, std::chrono::duration_cast<std::chrono::milliseconds>(duration).count());
 
     return positions_msg;
   }
@@ -113,11 +114,7 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription_;
   std::shared_ptr<rclcpp::Context> context_;
 
-  std::chrono::_V2::system_clock::time_point start_time;
-  std::chrono::_V2::system_clock::time_point end_time;
-
-  size_t max_number_of_samples_;
-  size_t current_number_of_samples = 0;
+  int current_number_of_samples = 0;
 
   float detection_height_;
 
@@ -278,7 +275,7 @@ private:
         workpieces_positions.push_back(std::vector<WorkpiecePosition>());
       }
       workpieces_positions[number_of_workpieces_detected].push_back(WorkpiecePosition(position_x, position_y));
-      RCLCPP_DEBUG(node_->get_logger(), "[%ld] Workpiece %d detected at point: %.4f, %.4f; between y (%.4f, %.4f)", current_number_of_samples, number_of_workpieces_detected + 1, position_x, position_y, y_coordinates[i + 1], y_coordinates[i + found_second_edge_at]);
+      RCLCPP_DEBUG(node_->get_logger(), "[%d] Workpiece %d detected at point: %.4f, %.4f; between y (%.4f, %.4f)", current_number_of_samples, number_of_workpieces_detected + 1, position_x, position_y, y_coordinates[i + 1], y_coordinates[i + found_second_edge_at]);
 
       // skip the points that are part of the workpiece
       i += found_second_edge_at - 1;
@@ -386,14 +383,12 @@ public:
         std::bind(&LidarDetectionActionServer::handle_accepted, this, _1));
 
     // Create subscription to /scan topic
-    subscription_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
+    auto qos = rclcpp::SensorDataQoS();
+    subscription_node_ = std::make_shared<rclcpp::Node>("lidar_subscription_node");
+    subscription_ = subscription_node_->create_subscription<sensor_msgs::msg::LaserScan>(
         "/scan",
-        rclcpp::QoS(rclcpp::SystemDefaultsQoS()),
-        [](const sensor_msgs::msg::LaserScan::SharedPtr msg)
-        {
-          // Do nothing, the action server will use wait_for_message to get the scans
-          (void)msg;
-        });
+        qos,
+        [](const sensor_msgs::msg::LaserScan::SharedPtr) {});
 
     RCLCPP_INFO(this->get_logger(), "LidarDetection Action Server Started!");
   }
@@ -402,13 +397,21 @@ private:
   rclcpp_action::Server<LidarDetectionAction>::SharedPtr action_server_;
 
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr subscription_;
-  std::shared_ptr<rclcpp::Context> context_;
+  std::shared_ptr<rclcpp::Node> subscription_node_;
+  std::shared_ptr<LidarDetector> lidar_detector_;
 
   rclcpp_action::GoalResponse handle_goal(
       const rclcpp_action::GoalUUID &uuid,
       std::shared_ptr<const LidarDetectionAction::Goal> goal)
   {
-    RCLCPP_INFO(this->get_logger(), "LidarDetection action requested with max_number_of_samples: %d", goal->max_number_of_samples);
+    if (goal->max_number_of_samples == 0)
+    {
+      RCLCPP_INFO(this->get_logger(), "LidarDetection action requested with default number of samples = %d", DEFAULT_NUMBER_OF_SAMPLES);
+    }
+    else
+    {
+      RCLCPP_INFO(this->get_logger(), "LidarDetection action requested with max_number_of_samples: %d", goal->max_number_of_samples);
+    }
     (void)uuid;
     return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
   }
@@ -430,20 +433,29 @@ private:
 
   void execute(const std::shared_ptr<GoalHandle> goal_handle)
   {
-    RCLCPP_INFO(this->get_logger(), "Executing LidarDetection action");
+    RCLCPP_INFO(this->get_logger(), "Getting Lidar Detection");
+
+    auto max_number_of_samples = goal_handle->get_goal()->max_number_of_samples;
+    if (max_number_of_samples == 0)
+    {
+      max_number_of_samples = DEFAULT_NUMBER_OF_SAMPLES;
+    }
 
     // create LidarDetector object
-    auto lidar_detector_node = std::make_shared<LidarDetector>(
-        this->shared_from_this(),
-        subscription_,
-        goal_handle->get_goal()->max_number_of_samples,
-        WORKPIECE_HEIGHT);
+    // Initialize the LidarDetector if it hasn't been already
+    if (!lidar_detector_)
+    {
+      lidar_detector_ = std::make_shared<LidarDetector>(
+          this->shared_from_this(),
+          subscription_,
+          WORKPIECE_HEIGHT);
+    }
 
     auto result = std::make_shared<LidarDetectionAction::Result>();
 
     try
     {
-      result->positions = lidar_detector_node->run_detection();
+      result->positions = lidar_detector_->run_detection(max_number_of_samples);
     }
     catch (const std::runtime_error &e)
     {
@@ -452,8 +464,6 @@ private:
       goal_handle->abort(result);
       return;
     }
-
-    RCLCPP_INFO(this->get_logger(), "LidarDetection action succeeded, detected %d workpieces", result->positions.num_positions);
 
     // set goal as succeeded
     goal_handle->succeed(result);

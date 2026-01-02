@@ -2,7 +2,7 @@
 # Get positions of workpieces by scanning with lidar
 
 # Goal
-int32 max_number_of_samples  # Maximum number of lidar scans to process
+int32 max_number_of_samples  # Maximum number of lidar scans to process. If 0 uses default set in program.
 
 ---
 # Result
