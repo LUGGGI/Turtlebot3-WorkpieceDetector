@@ -42,6 +42,7 @@ RUN pip install ultralytics --no-deps
 USER root
 
 # Install project packages by temporarily copying the workspace and building to a separate install dir (/home/mf/ros2_ws/install)
+ARG REBUILD_WS=0 # Set via --build-arg CACHE_BUST=$(date +%s) to force rebuild
 COPY ./ros2_ws /home/$USERNAME/WorkpieceDetector/ros2_ws
 WORKDIR /home/$USERNAME/WorkpieceDetector/ros2_ws
 # Build to separate install dir
@@ -56,7 +57,7 @@ RUN echo "source /home/$USERNAME/setup.bash" >> /home/$USERNAME/.bashrc
 
 
 # Set default shell to bash
-ENV SHELL /bin/bash
+ENV SHELL=/bin/bash
 ENV USER=$USERNAME
 
 COPY entrypoint.sh /entrypoint.sh
