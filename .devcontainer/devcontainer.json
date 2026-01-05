@@ -26,7 +26,8 @@
         // "-e", "DISPLAY=${env:DISPLAY}"
         "-v", "/run/udev/data:/run/udev/data:ro",
         "-v", "/dev/:/dev/",
-        "--device", "/dev"
+        "--device", "/dev",
+        "--name", "workpiece_detector"
     ],
     "mounts": [
     //    "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind,consistency=cached",
